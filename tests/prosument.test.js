@@ -135,3 +135,16 @@ test('walidacja danych wejściowych', () => {
   assert.ok(r.errors.some((e) => /opustu/.test(e)));
   assert.ok(r.errors.some((e) => /energii czynnej/.test(e)));
 });
+
+test('net-metering: odtwarza rozliczenie z faktury Enea (bilansowanie 870 kWh, opust 0,8)', () => {
+  // Faktura IV 2025 – III 2026: pobrana 5728, oddana 4859, po bilansowaniu 4858 / 3989, płatne 1667 kWh.
+  const inp = base('net-metering', { imp: 0, exp: 0 });
+  inp.months[0].cur = { imp: [5728], exp: [4859] };
+  inp.netMetering.balancedKWh = [870];
+  inp.prices.quality = 0.0332; inp.prices.oze = 0.0073; inp.prices.cogeneration = 0.003;
+  const r = P.calculate(inp);
+  const z = r.zones[0];
+  close(z.impBalanced, 4858);
+  close(z.paid, 4858 - 0.8 * 3989); // 1666,8 ≈ 1667 na fakturze
+  close(r.totals.distVarNet, z.paid * (0.3 + 0.0332) + 4858 * (0.0073 + 0.003));
+});

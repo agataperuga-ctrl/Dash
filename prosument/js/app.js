@@ -12,7 +12,7 @@
   const ZONE_NAMES = { 1: ['całodobowa'], 2: ['dzienna', 'nocna'] };
   const SCALAR_FIELDS = ['quality', 'oze', 'cogeneration', 'vatPct', 'trade', 'networkFixed', 'transition',
     'subscription', 'capacity', 'consumptionChangePct', 'productionChangePct', 'paymentsGross',
-    'startDeposit', 'defaultPrice', 'carry0', 'carry1', 'energy0', 'energy1', 'dist0', 'dist1'];
+    'startDeposit', 'defaultPrice', 'carry0', 'carry1', 'balanced0', 'balanced1', 'energy0', 'energy1', 'dist0', 'dist1'];
 
   function parseNum(s) {
     const t = String(s == null ? '' : s).replace(/\s/g, '').replace(',', '.');
@@ -104,7 +104,7 @@
         quality: f.quality, oze: f.oze, cogeneration: f.cogeneration, vatPct: f.vatPct,
         fixed: { trade: f.trade, networkFixed: f.networkFixed, transition: f.transition, subscription: f.subscription, capacity: f.capacity },
       },
-      netMetering: { coef: +state.nmCoef, carryKWh: zn.map((_, z) => f[`carry${z}`]) },
+      netMetering: { coef: +state.nmCoef, carryKWh: zn.map((_, z) => f[`carry${z}`]), balancedKWh: zn.map((_, z) => f[`balanced${z}`]) },
       netBilling: { coef: +state.nbCoef, startDeposit: f.startDeposit, depositCovers: state.depositCovers, defaultPrice: f.defaultPrice },
       forecast: { consumptionChangePct: f.consumptionChangePct, productionChangePct: f.productionChangePct },
       months: state.months.map((m) => ({
@@ -195,7 +195,7 @@
 
     const cost = [
       row('Energia czynna (netto)', zł.format(t.energyNet)),
-      row('Dystrybucja zmienna + jakościowa, OZE, kogeneracyjna (netto)', zł.format(t.distVarNet)),
+      row('Sieciowa zmienna, jakościowa, OZE, kogeneracyjna (netto)', zł.format(t.distVarNet)),
       row(`Opłaty stałe: ${zł.format(t.fixedMonthly)} × 12 (netto)`, zł.format(t.fixedNet)),
       row('Razem netto', zł.format(t.totalNet)),
       row(`VAT ${showNum(vatPct)}%`, zł.format(t.vat)),
@@ -208,8 +208,8 @@
 
     let energy;
     if (r.system === 'net-metering') {
-      energy = r.zones.map((z) => `<tr><td>${z.name}</td><td>${fmtKWh(z.imp)}</td><td>${fmtKWh(z.exp)}</td><td>${fmtKWh(z.credit + z.oldCarry)}</td><td>${fmtKWh(z.paid)}</td><td>${fmtKWh(z.carryOut)}</td></tr>`).join('');
-      energy = `<table><thead><tr><th>Strefa</th><th>Pobrana</th><th>Oddana</th><th>Do odebrania (opust + nadwyżka)</th><th>Płatna</th><th>Nadwyżka dalej</th></tr></thead><tbody>${energy}</tbody></table>
+      energy = r.zones.map((z) => `<tr><td>${z.name}</td><td>${fmtKWh(z.imp)}</td><td>${fmtKWh(z.exp)}</td><td>${fmtKWh(z.balanced)}</td><td>${fmtKWh(z.credit + z.oldCarry)}</td><td>${fmtKWh(z.paid)}</td><td>${fmtKWh(z.carryOut)}</td></tr>`).join('');
+      energy = `<table><thead><tr><th>Strefa</th><th>Pobrana</th><th>Oddana</th><th>Bilansowanie</th><th>Do odebrania (opust + nadwyżka)</th><th>Płatna</th><th>Nadwyżka dalej</th></tr></thead><tbody>${energy}</tbody></table>
         <p class="muted small">Nadwyżka przechodzi na kolejny okres i wygasa po 12 miesiącach od wprowadzenia do sieci.</p>`;
     } else {
       energy = r.zones.map((z) => `<tr><td>${z.name}</td><td>${fmtKWh(z.imp)}</td><td>${fmtKWh(z.exp)}</td></tr>`).join('');

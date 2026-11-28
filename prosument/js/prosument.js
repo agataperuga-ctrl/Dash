@@ -4,10 +4,11 @@
  * Model — rozliczenie łączne za cały 12-miesięczny okres rozliczeniowy:
  *
  * Net-metering (instalacje przyłączone do 31.03.2022):
+ *   najpierw bilansowanie (godzinowe/międzyfazowe): pobrana i oddana maleją o tę samą ilość kWh;
  *   do odebrania w strefie = nadwyżka z poprzedniego okresu (kWh, wciąż ważna) + współczynnik × oddana
- *   (0,8 dla mocy ≤ 10 kW, 0,7 dla 10–50 kW). Za energię odebraną w ramach opustu nie płaci się
- *   opłat zmiennych (energia czynna, sieciowa zmienna, jakościowa, OZE, kogeneracyjna).
- *   Za pobraną ponad opust — pełne stawki zmienne. Opłaty stałe (zł/mc) zawsze. VAT od całości do zapłaty.
+ *   po bilansowaniu (0,8 dla mocy ≤ 10 kW, 0,7 dla 10–50 kW). Za energię płatną (ponad opust):
+ *   energia czynna, sieciowa zmienna, jakościowa. OZE i kogeneracyjna — od całej pobranej po
+ *   bilansowaniu (tak rozlicza faktura Enea). Opłaty stałe (zł/mc) zawsze. VAT od całości do zapłaty.
  *   Strefy taryfy (G12 itp.) bilansowane są osobno.
  *
  * Net-billing (od 1.04.2022):
@@ -145,19 +146,25 @@
     if (!nb) {
       const coef = input.netMetering.coef;
       const carry = input.netMetering.carryKWh || [];
+      const balanced = input.netMetering.balancedKWh || [];
+      const perPaidKWh = num0(p.quality);                      // jakościowa: od energii płatnej
+      const perBalancedKWh = num0(p.oze) + num0(p.cogeneration); // OZE, kogeneracyjna: od pobranej po bilansowaniu
       let newCarry = 0; let lostOldCarry = 0;
       zones.forEach((zone, z) => {
+        // Bilansowanie (godzinowe/międzyfazowe) zmniejsza pobraną i oddaną o tę samą ilość, przed opustem.
+        const bal = Math.min(Math.max(0, num0(balanced[z])), P[z], O[z]);
+        const Pb = P[z] - bal; const Ob = O[z] - bal;
         const old = Math.max(0, num0(carry[z]));
-        const credit = coef * O[z];
-        const fromOld = Math.min(old, P[z]);
-        const fromNew = Math.min(credit, P[z] - fromOld);
-        const paid = P[z] - fromOld - fromNew;
+        const credit = coef * Ob;
+        const fromOld = Math.min(old, Pb);
+        const fromNew = Math.min(credit, Pb - fromOld);
+        const paid = Pb - fromOld - fromNew;
         const leftNew = credit - fromNew;
         lostOldCarry += old - fromOld;
         newCarry += leftNew;
         energyNet += paid * zone.energy;
-        distVarNet += paid * (zone.distVar + commonVar);
-        zoneRows.push({ name: zone.name, imp: P[z], exp: O[z], credit, oldCarry: old, covered: fromOld + fromNew, paid, carryOut: leftNew });
+        distVarNet += paid * (zone.distVar + perPaidKWh) + Pb * perBalancedKWh;
+        zoneRows.push({ name: zone.name, imp: P[z], exp: O[z], balanced: bal, impBalanced: Pb, credit, oldCarry: old, covered: fromOld + fromNew, paid, carryOut: leftNew });
       });
       result.netMetering = { newCarryKWh: newCarry, unusedOldCarryKWh: lostOldCarry, carryByZone: zoneRows.map((r) => r.carryOut) };
       if (lostOldCarry > 0) warnings.push(`Niewykorzystana nadwyżka z poprzedniego okresu: ${lostOldCarry.toFixed(0)} kWh — po upływie 12 mies. od wprowadzenia przepada.`);
