@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prognoza rozliczenia prosumenta</title>
+  <link rel="stylesheet" href="css/prosument.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <div>
+        <h1>Prognoza rozliczenia rocznego prosumenta</h1>
+        <p class="muted">Koszt energii za okres rozliczeniowy, dopłata lub nadpłata względem wpłat prognozowych. Dane przepisujesz z eBOK Enea i faktur — wszystko liczone lokalnie w przeglądarce.</p>
+      </div>
+      <div class="actions">
+        <button type="button" id="btn-example">Wczytaj przykład</button>
+        <button type="button" id="btn-save">Zapisz dane (JSON)</button>
+        <label class="button">Wczytaj dane<input type="file" id="file-load" accept=".json,application/json" hidden></label>
+        <button type="button" id="btn-clear">Wyczyść</button>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>1. Umowa i instalacja</h2>
+      <div class="fields">
+        <label>System rozliczeń
+          <select id="system">
+            <option value="net-metering">Net-metering (opusty) — przyłączenie do 31.03.2022</option>
+            <option value="net-billing">Net-billing (depozyt) — od 1.04.2022</option>
+          </select>
+        </label>
+        <label>Początek okresu rozliczeniowego <input id="startMonth" type="month"></label>
+        <label>Taryfa
+          <select id="tariff">
+            <option value="1">Jednostrefowa (G11)</option>
+            <option value="2">Dwustrefowa (G12, G12w…)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="fields" data-only="net-metering">
+        <label>Współczynnik opustu
+          <select id="nmCoef">
+            <option value="0.8">0,8 — instalacja do 10 kW</option>
+            <option value="0.7">0,7 — instalacja 10–50 kW</option>
+          </select>
+        </label>
+        <label data-zone="0">Nadwyżka z poprz. okresu, kWh <span class="zname"></span><input id="carry0" inputmode="decimal"></label>
+        <label data-zone="1">Nadwyżka z poprz. okresu, kWh <span class="zname"></span><input id="carry1" inputmode="decimal"></label>
+      </div>
+
+      <div class="fields" data-only="net-billing">
+        <label>Wycena energii oddanej
+          <select id="nbCoef">
+            <option value="1">RCEm — cena miesięczna (×1)</option>
+            <option value="1.23">RCE — ceny godzinowe (×1,23)</option>
+          </select>
+        </label>
+        <label>Depozyt na początku okresu, zł <input id="startDeposit" inputmode="decimal"></label>
+        <label>Cena domyślna energii oddanej, zł/MWh <input id="defaultPrice" inputmode="decimal"></label>
+        <label>Depozyt pokrywa energię czynną
+          <select id="depositCovers">
+            <option value="brutto">brutto (z VAT)</option>
+            <option value="netto">netto</option>
+          </select>
+        </label>
+      </div>
+      <p class="muted small" data-only="net-billing">Cena domyślna służy do miesięcy bez kwoty depozytu i bez własnej ceny. Najdokładniej: wpisz kwoty zaliczone do depozytu z konta Enea; dla prognozy — średnią cenę z zeszłego roku (wartość depozytu ÷ MWh oddane).</p>
+    </section>
+
+    <section class="card">
+      <h2>2. Ceny z faktury (netto)</h2>
+      <div class="fields">
+        <label data-zone="0">Energia czynna, zł/kWh <span class="zname"></span><input id="energy0" inputmode="decimal"></label>
+        <label data-zone="0">Opłata sieciowa zmienna, zł/kWh <span class="zname"></span><input id="dist0" inputmode="decimal"></label>
+        <label data-zone="1">Energia czynna, zł/kWh <span class="zname"></span><input id="energy1" inputmode="decimal"></label>
+        <label data-zone="1">Opłata sieciowa zmienna, zł/kWh <span class="zname"></span><input id="dist1" inputmode="decimal"></label>
+        <label>Opłata jakościowa, zł/kWh <input id="quality" inputmode="decimal"></label>
+        <label>Opłata OZE, zł/kWh <input id="oze" inputmode="decimal"></label>
+        <label>Opłata kogeneracyjna, zł/kWh <input id="cogeneration" inputmode="decimal"></label>
+        <label>VAT, % <input id="vatPct" inputmode="decimal"></label>
+      </div>
+      <h3>Opłaty stałe, zł/miesiąc</h3>
+      <div class="fields">
+        <label>Handlowa <input id="trade" inputmode="decimal"></label>
+        <label>Sieciowa stała <input id="networkFixed" inputmode="decimal"></label>
+        <label>Przejściowa <input id="transition" inputmode="decimal"></label>
+        <label>Abonamentowa <input id="subscription" inputmode="decimal"></label>
+        <label>Mocowa <input id="capacity" inputmode="decimal"></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Prognoza i wpłaty</h2>
+      <div class="fields">
+        <label>Zmiana zużycia r/r, % <input id="consumptionChangePct" inputmode="decimal"></label>
+        <label>Zmiana produkcji (oddawania) r/r, % <input id="productionChangePct" inputmode="decimal"></label>
+        <label>Suma wpłat prognozowych za okres, zł brutto <input id="paymentsGross" inputmode="decimal"></label>
+      </div>
+      <p class="muted small">Miesiące bez odczytu liczone są z tego samego miesiąca roku poprzedniego × (1 + zmiana %). Wpłaty = suma faktur prognozowych za cały okres (również tych, które dopiero zapłacisz).</p>
+    </section>
+
+    <section class="card">
+      <h2>4. Energia miesięcznie, kWh</h2>
+      <p class="muted small">„Pobrana” = rejestr 1.8.x (zakup z sieci), „oddana” = 2.8.x (wprowadzona do sieci). Puste pole bieżącego roku = prognoza z roku poprzedniego.</p>
+      <div class="table-wrap">
+        <table id="months-table">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="result" aria-live="polite"></section>
+
+    <p class="muted small">Model upraszcza rozliczenie: jedna cena przez cały okres (zmiana taryfy w trakcie nie jest uwzględniana), bilans łączny za 12 miesięcy, depozyt w net-billingu pokrywa tylko energię czynną. Wynik to szacunek, nie faktura.</p>
+  </main>
+  <script src="js/prosument.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

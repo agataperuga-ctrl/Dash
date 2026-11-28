@@ -4,6 +4,7 @@ Statyczny dashboard (HTML + JS, bez zależności i bez budowania) prezentujący 
 wskaźników oraz automatycznie wykryte anomalie.
 
 Repozytorium zawiera też osobną aplikację do scalpingu — zob. [`scalping/README.md`](scalping/README.md).
+Oraz kalkulator prognozy rozliczenia prosumenta (Enea) — zob. [`prosument/README.md`](prosument/README.md).
 
 ## Uruchomienie
 
