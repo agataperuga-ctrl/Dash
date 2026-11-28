@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statki</title>
+<style>
+  :root {
+    --bg: #f3f6fa; --panel: #ffffff; --text: #1b2433; --muted: #5d6b80; --line: #d3dbe6;
+    --water: #e3eefa; --water-hover: #c9def5; --ship: #5b6b82; --hit: #d64545; --sunk: #7a1f1f;
+    --miss: #8aa0bb; --accent: #1f6feb; --accent-text: #ffffff; --ok: #1f8a4c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f141b; --panel: #171e28; --text: #e4e9f0; --muted: #9aa6b8; --line: #2a3442;
+      --water: #1b2a3d; --water-hover: #24405f; --ship: #8b9ab0; --hit: #f06060; --sunk: #b33a3a;
+      --miss: #5f7591; --accent: #4c8dff; --accent-text: #0b1220; --ok: #45c07a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f141b; --panel: #171e28; --text: #e4e9f0; --muted: #9aa6b8; --line: #2a3442;
+    --water: #1b2a3d; --water-hover: #24405f; --ship: #8b9ab0; --hit: #f06060; --sunk: #b33a3a;
+    --miss: #5f7591; --accent: #4c8dff; --accent-text: #0b1220; --ok: #45c07a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  button, select {
+    font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button:disabled, select:disabled { opacity: .5; cursor: default; }
+  label.lvl { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+  #status {
+    min-height: 2.9em; padding: 10px 14px; margin-bottom: 16px; border-radius: 10px;
+    background: var(--panel); border: 1px solid var(--line); font-weight: 500;
+  }
+  #status.win { border-color: var(--ok); color: var(--ok); }
+  #status.lose { border-color: var(--hit); color: var(--hit); }
+  .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 20px; }
+  .side { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .side h2 { font-size: 16px; margin: 0 0 10px; display: flex; justify-content: space-between; gap: 8px; }
+  .side h2 span { color: var(--muted); font-weight: 400; font-size: 14px; }
+  .grid {
+    display: grid; grid-template-columns: 18px repeat(10, 1fr); gap: 2px;
+    width: 100%; max-width: 420px; margin: 0 auto; user-select: none;
+  }
+  .lab { font-size: 11px; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+  .cell {
+    aspect-ratio: 1; background: var(--water); border-radius: 3px; position: relative;
+    border: 0; padding: 0; min-width: 0;
+  }
+  .cell:disabled { opacity: 1; cursor: default; }
+  .cell.ship { background: var(--ship); }
+  .cell.miss::after, .cell.auto::after {
+    content: ""; position: absolute; inset: 38%; border-radius: 50%; background: var(--miss);
+  }
+  .cell.auto::after { opacity: .45; }
+  .cell.hit { background: var(--hit); }
+  .cell.sunk { background: var(--sunk); }
+  .cell.hit::after, .cell.sunk::after {
+    content: "✕"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: clamp(10px, 2.4vw, 16px); font-weight: 700;
+  }
+  .cell.last { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .enemy.active .cell.target { cursor: crosshair; }
+  .enemy.active .cell.target:hover { background: var(--water-hover); }
+  .fleet { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; }
+  .fleet .s { display: flex; gap: 2px; }
+  .fleet .s i { width: 10px; height: 10px; border-radius: 2px; background: var(--ship); }
+  .fleet .s.dead i { background: var(--sunk); opacity: .35; }
+  .rules { margin-top: 20px; color: var(--muted); font-size: 14px; }
+  .rules summary { cursor: pointer; color: var(--text); }
+  .score { color: var(--muted); font-size: 14px; margin-left: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Statki</h1>
+  <p class="sub">Zatop flotę komputera, zanim on zatopi twoją.</p>
+
+  <div class="bar">
+    <button id="shuffle">Losuj ustawienie</button>
+    <button id="start" class="primary">Start</button>
+    <button id="restart" hidden>Nowa gra</button>
+    <label class="lvl">Poziom
+      <select id="level">
+        <option value="easy">łatwy</option>
+        <option value="normal" selected>normalny</option>
+      </select>
+    </label>
+    <span class="score" id="score"></span>
+  </div>
+
+  <div id="status" role="status" aria-live="polite"></div>
+
+  <div class="boards">
+    <section class="side">
+      <h2>Twoja flota <span id="myLeft"></span></h2>
+      <div class="grid" id="myGrid"></div>
+      <div class="fleet" id="myFleet"></div>
+    </section>
+    <section class="side enemy" id="enemySide">
+      <h2>Wody przeciwnika <span id="aiLeft"></span></h2>
+      <div class="grid" id="aiGrid"></div>
+      <div class="fleet" id="aiFleet"></div>
+    </section>
+  </div>
+
+  <details class="rules">
+    <summary>Zasady</summary>
+    <p>Flota: 1 czteromasztowiec, 2 trójmasztowce, 3 dwumasztowce, 4 jednomasztowce.
+    Statki nie stykają się nawet rogami. Klikasz pole na planszy przeciwnika;
+    trafienie daje kolejny strzał, pudło oddaje ruch. Po zatopieniu statku pola wokół
+    niego oznaczają się same jako puste. Wygrywa ten, kto pierwszy zatopi całą flotę.</p>
+  </details>
+</main>
+
+<script src="js/statki.js"></script>
+<script>
+(function () {
+  'use strict';
+  const S = window.Statki;
+  const $ = (id) => document.getElementById(id);
+  const AI_DELAY = 650;
+
+  let me, ai, phase, turn, timer, lastMine = -1, lastAi = -1;
+  const score = { won: 0, lost: 0 };
+  try { Object.assign(score, JSON.parse(localStorage.getItem('statki-wynik')) || {}); } catch (e) {}
+
+  function buildGrid(el, clickable) {
+    el.innerHTML = '';
+    el.appendChild(Object.assign(document.createElement('div'), { className: 'lab' }));
+    for (let c = 0; c < S.N; c++) el.appendChild(Object.assign(document.createElement('div'), { className: 'lab', textContent: 'ABCDEFGHIJ'[c] }));
+    const cells = [];
+    for (let r = 0; r < S.N; r++) {
+      el.appendChild(Object.assign(document.createElement('div'), { className: 'lab', textContent: r + 1 }));
+      for (let c = 0; c < S.N; c++) {
+        const i = S.idx(r, c);
+        const cell = document.createElement(clickable ? 'button' : 'div');
+        cell.className = 'cell';
+        if (clickable) {
+          cell.type = 'button';
+          cell.setAttribute('aria-label', S.coordLabel(i));
+          cell.addEventListener('click', () => playerShot(i));
+        }
+        el.appendChild(cell);
+        cells.push(cell);
+      }
+    }
+    return cells;
+  }
+
+  const myCells = buildGrid($('myGrid'), false);
+  const aiCells = buildGrid($('aiGrid'), true);
+
+  function classFor(board, i, showShips) {
+    const st = board.shots[i];
+    if (st === S.HIT) return 'hit';
+    if (st === S.SUNK) return 'sunk';
+    if (st === S.MISS) return 'miss';
+    if (st === S.AUTO) return 'auto';
+    return showShips && board.owner[i] !== -1 ? 'ship' : '';
+  }
+
+  function renderFleet(el, board) {
+    el.innerHTML = '';
+    board.ships.slice().sort((a, b) => b.cells.length - a.cells.length).forEach((s) => {
+      const d = document.createElement('span');
+      d.className = 's' + (s.sunk ? ' dead' : '');
+      d.title = s.cells.length + '-masztowiec' + (s.sunk ? ' (zatopiony)' : '');
+      d.innerHTML = '<i></i>'.repeat(s.cells.length);
+      el.appendChild(d);
+    });
+  }
+
+  function render() {
+    const reveal = phase === 'over';
+    const canShoot = phase === 'play' && turn === 'player';
+    for (let i = 0; i < S.N * S.N; i++) {
+      myCells[i].className = 'cell ' + classFor(me, i, true) + (i === lastAi ? ' last' : '');
+      const target = canShoot && ai.shots[i] === S.UNKNOWN;
+      aiCells[i].className = 'cell ' + classFor(ai, i, reveal) + (target ? ' target' : '') + (i === lastMine ? ' last' : '');
+      aiCells[i].disabled = !target;
+    }
+    $('enemySide').classList.toggle('active', canShoot);
+    renderFleet($('myFleet'), me);
+    renderFleet($('aiFleet'), ai);
+    $('myLeft').textContent = 'zostało ' + S.remainingLengths(me).length + '/' + me.ships.length;
+    $('aiLeft').textContent = 'zostało ' + S.remainingLengths(ai).length + '/' + ai.ships.length;
+    $('shuffle').hidden = $('start').hidden = phase !== 'setup';
+    $('restart').hidden = phase === 'setup';
+    $('level').disabled = phase === 'play';
+    $('score').textContent = 'Wygrane: ' + score.won + ' · Przegrane: ' + score.lost;
+  }
+
+  function status(text, cls) {
+    $('status').textContent = text;
+    $('status').className = cls || '';
+  }
+
+  function newGame() {
+    clearTimeout(timer);
+    me = S.randomBoard();
+    ai = S.randomBoard();
+    phase = 'setup';
+    turn = 'player';
+    lastMine = lastAi = -1;
+    status('Ustaw flotę („Losuj ustawienie”) i naciśnij Start.');
+    render();
+  }
+
+  function describe(res, who) {
+    if (res.result === 'miss') return who === 'player' ? 'Pudło.' : 'Komputer spudłował.';
+    if (res.result === 'hit') return who === 'player' ? 'Trafiony! Strzelasz dalej.' : 'Komputer trafił twój statek!';
+    const len = res.ship.cells.length;
+    return who === 'player' ? 'Trafiony, zatopiony! (' + len + '-masztowiec) Strzelasz dalej.'
+      : 'Komputer zatopił twój ' + len + '-masztowiec!';
+  }
+
+  function finish(playerWon) {
+    phase = 'over';
+    if (playerWon) score.won++; else score.lost++;
+    try { localStorage.setItem('statki-wynik', JSON.stringify(score)); } catch (e) {}
+    status(playerWon ? 'Wygrana! Cała flota komputera zatopiona.' : 'Przegrana — komputer zatopił twoją flotę. Odsłonięto jego statki.',
+      playerWon ? 'win' : 'lose');
+    render();
+  }
+
+  function playerShot(i) {
+    if (phase !== 'play' || turn !== 'player') return;
+    const res = S.fire(ai, i);
+    if (res.result === 'invalid') return;
+    lastMine = i;
+    if (S.allSunk(ai)) return finish(true);
+    if (res.result === 'miss') {
+      turn = 'ai';
+      status(S.coordLabel(i) + ': pudło. Ruch komputera…');
+      render();
+      timer = setTimeout(aiShot, AI_DELAY);
+    } else {
+      status(S.coordLabel(i) + ': ' + describe(res, 'player'));
+      render();
+    }
+  }
+
+  function aiShot() {
+    if (phase !== 'play') return;
+    const i = S.aiChoose(me, $('level').value);
+    const res = S.fire(me, i);
+    lastAi = i;
+    if (S.allSunk(me)) return finish(false);
+    if (res.result === 'miss') {
+      turn = 'player';
+      status('Komputer strzelił w ' + S.coordLabel(i) + ' — pudło. Twój ruch.');
+    } else {
+      status('Komputer strzelił w ' + S.coordLabel(i) + ': ' + describe(res, 'ai').replace(/^Komputer /, '') + ' Strzela ponownie…');
+      timer = setTimeout(aiShot, AI_DELAY);
+    }
+    render();
+  }
+
+  $('shuffle').addEventListener('click', () => { me = S.randomBoard(); render(); });
+  $('start').addEventListener('click', () => {
+    phase = 'play';
+    turn = 'player';
+    status('Twój ruch — kliknij pole na planszy przeciwnika.');
+    render();
+  });
+  $('restart').addEventListener('click', newGame);
+
+  newGame();
+})();
+</script>
+</body>
+</html>

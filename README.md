@@ -3,7 +3,8 @@
 Statyczny dashboard (HTML + JS, bez zależności i bez budowania) prezentujący wyniki kwartalne
 wskaźników oraz automatycznie wykryte anomalie.
 
-Repozytorium zawiera też osobną aplikację do scalpingu — zob. [`scalping/README.md`](scalping/README.md).
+Repozytorium zawiera też osobną aplikację do scalpingu — zob. [`scalping/README.md`](scalping/README.md) —
+oraz grę w statki z komputerem: otwórz [`statki/index.html`](statki/index.html) w przeglądarce.
 
 ## Uruchomienie
 
