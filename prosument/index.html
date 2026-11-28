@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Prognoza rozliczenia prosumenta</title>
+  <meta name="claude:viewport-fit-sides" content="cover">
   <link rel="stylesheet" href="css/prosument.css">
 </head>
 <body>
@@ -15,10 +16,18 @@
       </div>
       <div class="actions">
         <button type="button" id="btn-example">Wczytaj przykład</button>
-        <button type="button" id="btn-save">Zapisz dane (JSON)</button>
-        <label class="button">Wczytaj dane<input type="file" id="file-load" accept=".json,application/json" hidden></label>
+        <button type="button" id="btn-save">Kopiuj dane</button>
+        <button type="button" id="btn-paste-toggle" aria-expanded="false" aria-controls="paste-box">Wklej dane</button>
+        <label class="button">Wczytaj plik<input type="file" id="file-load" accept=".json,application/json,text/plain" hidden></label>
         <button type="button" id="btn-clear">Wyczyść</button>
       </div>
+      <div id="paste-box" class="paste-box" hidden>
+        <label for="paste-text">Wklej dane skopiowane wcześniej przyciskiem „Kopiuj dane”</label>
+        <textarea id="paste-text" rows="4"></textarea>
+        <div class="actions"><button type="button" id="btn-paste-load">Wczytaj wklejone</button></div>
+      </div>
+      <p id="msg" class="msg" role="status" aria-live="polite"></p>
+      <p class="muted small">Dane zapisują się automatycznie w tej przeglądarce. „Kopiuj dane” pozwala przenieść je na inne urządzenie.</p>
     </header>
 
     <section class="card">

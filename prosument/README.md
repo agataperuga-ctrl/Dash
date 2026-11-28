@@ -1,8 +1,8 @@
 # Prognoza rozliczenia rocznego prosumenta (Enea)
 
-Statyczna strona (bez zależności): otwórz `prosument/index.html`. Szacuje koszt energii za 12-miesięczny
+Wersja online (jeden plik): https://claude.ai/artifact/DagUgKFznYMdKN6BYxsecN — lokalnie: pobierz repozytorium i otwórz `prosument/index.html` w przeglądarce (podgląd pliku na GitHubie pokazuje tylko kod). Szacuje koszt energii za 12-miesięczny
 okres rozliczeniowy oraz dopłatę/nadpłatę względem wpłat prognozowych. Dane zostają w przeglądarce
-(można je zapisać/wczytać jako JSON).
+(„Kopiuj dane” / „Wklej dane” przenosi je na inne urządzenie).
 
 ## Dane do przepisania z eBOK Enea / faktur
 

@@ -268,27 +268,68 @@
   $('months-table').addEventListener('input', onTableInput);
 
   $('btn-example').addEventListener('click', () => { state = exampleState(); fillForm(); update(); });
+  function msg(text, isError) {
+    const el = $('msg');
+    el.textContent = text;
+    el.classList.toggle('errors', !!isError);
+  }
+
+  // Czyszczenie w dwóch krokach (okna confirm() bywają zablokowane).
+  let clearArmed = null;
   $('btn-clear').addEventListener('click', () => {
-    if (!confirm('Wyczyścić wszystkie dane?')) return;
+    const btn = $('btn-clear');
+    if (!clearArmed) {
+      btn.textContent = 'Na pewno wyczyścić?';
+      clearArmed = setTimeout(() => { clearArmed = null; btn.textContent = 'Wyczyść'; }, 4000);
+      return;
+    }
+    clearTimeout(clearArmed); clearArmed = null; btn.textContent = 'Wyczyść';
     state = blankState(); fillForm(); update();
+    msg('Wyczyszczono dane.');
   });
+
   $('btn-save').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `prosument-${state.startMonth || 'dane'}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const text = JSON.stringify(state);
+    const fallback = () => {
+      $('paste-box').hidden = false;
+      $('btn-paste-toggle').setAttribute('aria-expanded', 'true');
+      const ta = $('paste-text');
+      ta.value = text; ta.focus(); ta.select();
+      msg('Nie udało się skopiować automatycznie — dane są zaznaczone w polu poniżej, skopiuj je ręcznie.');
+    };
+    try {
+      navigator.clipboard.writeText(text)
+        .then(() => msg('Skopiowano dane. Wklej je np. do notatki, a potem przyciskiem „Wklej dane” na innym urządzeniu.'))
+        .catch(fallback);
+    } catch (e) { fallback(); }
   });
+
+  $('btn-paste-toggle').addEventListener('click', () => {
+    const box = $('paste-box');
+    box.hidden = !box.hidden;
+    $('btn-paste-toggle').setAttribute('aria-expanded', String(!box.hidden));
+    if (!box.hidden) $('paste-text').focus();
+  });
+
+  function loadText(text, what) {
+    let s = null;
+    try { s = sanitize(JSON.parse(text)); } catch (e) { s = null; }
+    if (!s) { msg(`Nie udało się wczytać ${what} — to nie są dane z tego kalkulatora.`, true); return false; }
+    state = s; fillForm(); update();
+    msg('Wczytano dane.');
+    return true;
+  }
+
+  $('btn-paste-load').addEventListener('click', () => {
+    if (loadText($('paste-text').value, 'wklejonego tekstu')) {
+      $('paste-text').value = ''; $('paste-box').hidden = true;
+      $('btn-paste-toggle').setAttribute('aria-expanded', 'false');
+    }
+  });
+
   $('file-load').addEventListener('change', async (e) => {
     const file = e.target.files[0]; if (!file) return;
-    try {
-      const s = sanitize(JSON.parse(await file.text()));
-      if (!s) throw new Error('format');
-      state = s; fillForm(); update();
-    } catch (err) {
-      alert('Nie udało się wczytać pliku — oczekiwany plik JSON zapisany przez ten kalkulator.');
-    }
+    loadText(await file.text(), 'pliku');
     e.target.value = '';
   });
 
