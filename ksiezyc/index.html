@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Faza Księżyca</title>
+  <link rel="stylesheet" href="css/ksiezyc.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <div>
+        <h1>Faza Księżyca</h1>
+        <p class="muted">Faza, oświetlenie tarczy i najbliższe kwadry dla dowolnej daty. Czas lokalny: <span id="tz"></span>.</p>
+      </div>
+    </header>
+
+    <section class="controls" aria-label="Wybór chwili">
+      <label>Data i godzina
+        <input id="when" type="datetime-local" min="1800-01-01T00:00" max="2200-12-31T23:59" step="60">
+      </label>
+      <div class="buttons">
+        <button type="button" class="button" data-shift="-1" aria-label="Dzień wcześniej">← dzień</button>
+        <button type="button" class="button" id="now">Teraz</button>
+        <button type="button" class="button" data-shift="1" aria-label="Dzień później">dzień →</button>
+      </div>
+      <label>Półkula
+        <select id="hemisphere">
+          <option value="n">północna</option>
+          <option value="s">południowa</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="hero card" aria-live="polite">
+      <div id="moon-big" class="moon-big"></div>
+      <div class="hero-text">
+        <p id="live" class="eyebrow"></p>
+        <h2 id="phase-name" class="phase-name"></h2>
+        <p id="phase-event" class="phase-event"></p>
+        <dl class="stats">
+          <div><dt>Oświetlenie tarczy</dt><dd id="stat-illum"></dd></div>
+          <div><dt>Wiek Księżyca</dt><dd id="stat-age"></dd></div>
+          <div><dt>Następna pełnia</dt><dd id="stat-full"></dd></div>
+          <div><dt>Następny nów</dt><dd id="stat-new"></dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Bieżąca lunacja</h2>
+      <div class="cycle" id="cycle"></div>
+      <p class="muted small" id="cycle-note"></p>
+    </section>
+
+    <section class="card">
+      <h2>Najbliższe fazy</h2>
+      <ol class="upcoming" id="upcoming"></ol>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 id="cal-title"></h2>
+        <div class="buttons">
+          <button type="button" class="button button-ghost" id="cal-prev" aria-label="Poprzedni miesiąc">‹</button>
+          <button type="button" class="button button-ghost" id="cal-today">Bieżący</button>
+          <button type="button" class="button button-ghost" id="cal-next" aria-label="Następny miesiąc">›</button>
+        </div>
+      </div>
+      <div class="calendar" id="calendar" role="grid" aria-labelledby="cal-title"></div>
+      <p class="muted small">Kliknij dzień, aby go wybrać. Fazy główne oznaczone godziną wystąpienia.</p>
+    </section>
+
+    <footer class="muted small">
+      Obliczenia w przeglądarce wg J. Meeusa, „Astronomical Algorithms” (fazy główne z dokładnością ok. 1 minuty).
+      Nazwę fazy przypisuje się dniowi, w którym wypada moment nowiu, kwadry lub pełni.
+    </footer>
+  </main>
+
+  <script src="js/moon.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
