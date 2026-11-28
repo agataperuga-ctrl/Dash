@@ -11,7 +11,7 @@
     <header class="page-head">
       <div>
         <h1>Faza Księżyca</h1>
-        <p class="muted">Faza, oświetlenie tarczy i najbliższe kwadry dla dowolnej daty. Czas lokalny: <span id="tz"></span>.</p>
+        <p class="muted">Faza, siła pływowa i najbliższe kwadry dla dowolnej daty. Czas lokalny: <span id="tz"></span>.</p>
       </div>
     </header>
 
@@ -47,6 +47,66 @@
       </div>
     </section>
 
+
+    <section class="card" aria-labelledby="tide-title">
+      <div class="card-head">
+        <h2 id="tide-title">Gdzie Księżyc przyciąga najmocniej</h2>
+        <span class="muted small-inline">pływowe przyspieszenie pionowe, µGal</span>
+      </div>
+      <p id="tide-where" class="lead"></p>
+      <div class="map-box">
+        <canvas id="tide-map" role="img"></canvas>
+        <div id="map-tip" class="chart-tip" hidden></div>
+      </div>
+      <div class="legend" aria-hidden="true">
+        <span>−90</span><span class="legend-bar"></span><span>+180 µGal</span>
+        <span class="legend-key"><i class="k-max"></i>maksimum</span>
+        <span class="legend-key"><i class="k-moon"></i>Księżyc</span>
+        <span class="legend-key"><i class="k-sun"></i>Słońce</span>
+      </div>
+      <p class="muted small">Czerwony: siła pływowa skierowana w górę (minimalnie zmniejsza ciężar), niebieski: w dół. Najedź na mapę, aby odczytać wartość; kliknij, aby wybrać miejsce poniżej.</p>
+      <dl class="stats stats-4">
+        <div><dt>Najsilniejszy pływ na Ziemi</dt><dd id="tide-max"></dd></div>
+        <div><dt>Odległość Księżyca</dt><dd id="tide-dist"></dd></div>
+        <div><dt>Deklinacja Księżyca</dt><dd id="tide-decl"></dd></div>
+        <div><dt>Układ ze Słońcem</dt><dd id="tide-config" class="dd-text"></dd></div>
+      </dl>
+    </section>
+
+    <section class="card" aria-labelledby="local-title">
+      <div class="card-head">
+        <h2 id="local-title">W wybranym miejscu</h2>
+        <div class="place-pick">
+          <label class="sr-only" for="place">Miejsce</label>
+          <select id="place"></select>
+          <span id="custom-coords" class="coords" hidden>
+            <label>szer. <input id="lat" inputmode="decimal" size="6" autocomplete="off"></label>
+            <label>dł. <input id="lon" inputmode="decimal" size="6" autocomplete="off"></label>
+          </span>
+        </div>
+      </div>
+      <p id="coords-error" class="error" hidden>Podaj szerokość od −90 do 90 i długość od −180 do 180 (np. 52,23 i 21,01).</p>
+      <dl class="stats stats-3">
+        <div><dt>Teraz (<span id="local-coords"></span>)</dt><dd id="local-now"></dd></div>
+        <div><dt>Najsilniej w kolejnych dobach</dt><dd id="local-peak"></dd></div>
+        <div><dt>Następne przejście Księżyca</dt><dd id="local-transit"></dd></div>
+      </dl>
+      <div id="local-chart" class="chart"></div>
+      <p class="muted small">Dwa szczyty na dobę: gdy Księżyc góruje i gdy jest dokładnie pod stopami (dołowanie). Ich wysokość zależy od szerokości geograficznej i deklinacji Księżyca.</p>
+    </section>
+
+    <section class="card science" aria-labelledby="sci-title">
+      <h2 id="sci-title">Czy to zmienia pogodę?</h2>
+      <p>Siła pływowa Księżyca jest prawdziwa i mierzalna, ale na pogodę działa bardzo słabo:</p>
+      <ul>
+        <li><strong>Ciśnienie:</strong> księżycowy pływ atmosfery zmienia ciśnienie przy powierzchni o setne części hektopaskala (największy w tropikach). Przechodzący niż lub wyż to zmiana rzędu 10–30 hPa, czyli kilkaset razy więcej.</li>
+        <li><strong>Opady:</strong> badania danych satelitarnych (Kohyama i Wallace, 2016) wykryły w tropikach zmianę opadów rzędu 1% zależną od pływu księżycowego. Da się ją zmierzyć statystycznie na wieloletnich danych, ale nie jest odczuwalna.</li>
+        <li><strong>Prognozy:</strong> nie ma potwierdzenia, że faza Księżyca czy perygeum pozwalają przewidzieć zmianę pogody. Pogodą rządzi energia słoneczna i ruch mas powietrza.</li>
+        <li><strong>Morze:</strong> wyraźny skutek pływów to przypływy i odpływy oceanu. Najwyższe są przy pełni i nowiu, zwłaszcza blisko perygeum.</li>
+      </ul>
+      <p class="muted small">Dla skali: 100 µGal to jedna dziesięciomilionowa przyspieszenia ziemskiego.</p>
+    </section>
+
     <section class="card">
       <h2>Bieżąca lunacja</h2>
       <div class="cycle" id="cycle"></div>
@@ -67,6 +127,10 @@
           <button type="button" class="button button-ghost" id="cal-next" aria-label="Następny miesiąc">›</button>
         </div>
       </div>
+      <h3 class="sub">Najsilniejszy pływ na Ziemi w ciągu miesiąca</h3>
+      <div id="month-chart" class="chart"></div>
+      <p class="muted small" id="month-note"></p>
+      <h3 class="sub">Fazy dzień po dniu</h3>
       <div class="calendar" id="calendar" role="grid" aria-labelledby="cal-title"></div>
       <p class="muted small">Kliknij dzień, aby go wybrać. Fazy główne oznaczone godziną wystąpienia.</p>
     </section>
@@ -74,10 +138,14 @@
     <footer class="muted small">
       Obliczenia w przeglądarce wg J. Meeusa, „Astronomical Algorithms” (fazy główne z dokładnością ok. 1 minuty).
       Nazwę fazy przypisuje się dniowi, w którym wypada moment nowiu, kwadry lub pełni.
+      Położenie Księżyca i Słońca wg Meeusa (rozdz. 47 i 25), kontury lądów: Natural Earth.
     </footer>
   </main>
 
   <script src="js/moon.js"></script>
+  <script src="js/tides.js"></script>
+  <script src="js/land.js"></script>
+  <script src="js/tides-view.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

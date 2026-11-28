@@ -6,7 +6,7 @@ wskaźników oraz automatycznie wykryte anomalie.
 Repozytorium zawiera też osobne aplikacje:
 
 - pulpit do scalpingu — zob. [`scalping/README.md`](scalping/README.md),
-- kalkulator fazy Księżyca — zob. [`ksiezyc/README.md`](ksiezyc/README.md).
+- faza Księżyca i siła pływowa — zob. [`ksiezyc/README.md`](ksiezyc/README.md).
 
 ## Uruchomienie
 

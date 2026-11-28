@@ -140,6 +140,7 @@
     renderCycle(info);
     renderUpcoming(info);
     renderCalendar();
+    window.TidesView.render(state);
   }
 
   function select(date, { live = false, followMonth = true } = {}) {
@@ -171,9 +172,9 @@
     store.set('ksiezyc.hemisphere', e.target.value);
     render();
   });
-  $('cal-prev').addEventListener('click', () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() - 1, 1); renderCalendar(); });
-  $('cal-next').addEventListener('click', () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() + 1, 1); renderCalendar(); });
-  $('cal-today').addEventListener('click', () => { const t = new Date(); state.calMonth = new Date(t.getFullYear(), t.getMonth(), 1); renderCalendar(); });
+  $('cal-prev').addEventListener('click', () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() - 1, 1); renderCalendar(); window.TidesView.renderMonth(state); });
+  $('cal-next').addEventListener('click', () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() + 1, 1); renderCalendar(); window.TidesView.renderMonth(state); });
+  $('cal-today').addEventListener('click', () => { const t = new Date(); state.calMonth = new Date(t.getFullYear(), t.getMonth(), 1); renderCalendar(); window.TidesView.renderMonth(state); });
   $('calendar').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-day]');
     if (!btn) return;
@@ -185,5 +186,6 @@
   setInterval(() => { if (state.live) select(new Date(), { live: true, followMonth: false }); }, 60000);
 
   state.calMonth = new Date(state.when.getFullYear(), state.when.getMonth(), 1);
+  window.TidesView.init();
   render();
 })();
