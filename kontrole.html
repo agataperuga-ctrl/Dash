@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kontrole rozmów — RAG</title>
+  <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/rag.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <div>
+        <p class="crumb"><a href="rag.html">← Kalibracja progów RAG</a> · <a href="index.html">Wskaźniki kwartalne</a> · <a href="slownik.html">Słownik terminów</a></p>
+        <h1>Kontrole rozmów: RAG z uwzględnieniem próby</h1>
+        <p class="muted">Wskaźnik złożony z produktów, każdy z inną liczbą kontroli. Czy kolor oddaje jakość, czy losowanie rozmów,
+          i czy wynik łączny widzi problem produktu. Źródło danych: <span id="source"></span></p>
+      </div>
+    </header>
+
+    <section class="controls" aria-label="Ustawienia">
+      <label>Próg zielony (pkt, od)
+        <input id="green" class="thr-input" inputmode="decimal" autocomplete="off" value="93">
+      </label>
+      <label>Próg czerwony (pkt, poniżej)
+        <input id="red" class="thr-input" inputmode="decimal" autocomplete="off" value="90">
+      </label>
+      <label><span>Poziom ufności <a class="help" data-term="przedzial-ufnosci" href="slownik.html#przedzial-ufnosci">?</a></span>
+        <select id="confidence">
+          <option value="0.9">90%</option>
+          <option value="0.95" selected>95%</option>
+          <option value="0.99">99%</option>
+        </select>
+      </label>
+      <label><span>Reguła statusu w raporcie <a class="help" data-term="regula-laczenia" href="slownik.html#regula-laczenia">?</a></span>
+        <select id="rule">
+          <option value="lacznie">Wynik łączny (z próbą)</option>
+          <option value="lagodny" selected>Łączny; produkt czerwony → co najmniej bursztyn</option>
+          <option value="najgorszy">Gorszy z: łączny i najgorszy produkt</option>
+        </select>
+      </label>
+      <div class="control-buttons">
+        <label class="button">Wczytaj CSV
+          <input id="file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
+        </label>
+        <button id="reset" type="button" class="button button-ghost">Dane przykładowe</button>
+        <button id="template" type="button" class="button button-ghost">Pobierz wzór CSV</button>
+      </div>
+    </section>
+
+    <div id="messages"></div>
+
+    <section id="summary" class="summary" aria-live="polite"></section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Wskaźnik w raporcie</h2>
+        <ul class="legend" aria-label="Legenda">
+          <li><span class="lg lg-value"></span>Łącznie, ważone wolumenem rozmów</li>
+          <li><span class="lg lg-sample"></span>Łącznie, ważone liczbą kontroli</li>
+          <li><span class="lg lg-band"></span>Przedział ufności</li>
+          <li><span class="lg lg-zone rag-G"></span><span class="lg lg-zone rag-A"></span><span class="lg lg-zone rag-R"></span>Strefy RAG</li>
+        </ul>
+      </div>
+      <div id="report-chart" class="chart-host"></div>
+      <div id="findings" class="findings"></div>
+      <div id="calibration"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Produkty</h2>
+        <ul class="legend" aria-label="Legenda produktów">
+          <li><span class="lg lg-ci"></span>Średnia z przedziałem ufności</li>
+          <li><span class="lg lg-uncertain">?</span>Kolor bez próby gorszy, ale w granicach błędu</li>
+        </ul>
+      </div>
+      <p class="muted hint">Pasek „Bez próby” to kolor z samej średniej. Pasek „Z próbą” to kolor górnej granicy przedziału ufności:
+        czerwony lub bursztynowy tylko wtedy, gdy spadek jest większy niż błąd wynikający z liczby kontroli.</p>
+      <div id="products" class="rag-cards"></div>
+    </section>
+
+    <details class="card">
+      <summary><h2>Dane kwartalne</h2></summary>
+      <div class="table-wrap">
+        <table id="data-table" class="table"></table>
+      </div>
+    </details>
+
+    <details class="card method">
+      <summary><h2>Jak to jest liczone?</h2></summary>
+      <ol>
+        <li><strong>Błąd próby produktu</strong>: SE = odchylenie ocen pojedynczych rozmów / √(liczba kontroli). Przedział ufności
+          to średnia ± z·SE (z = 1,64 / 1,96 / 2,58 dla 90 / 95 / 99%). Jeśli w danych nie ma odchylenia, jest szacowane
+          z wahań średnich między kwartałami: σ² ≈ mediana(n·(średnia − mediana średnich)²) / 0,4549. Przy prawdziwych
+          zmianach jakości ten szacunek jest zawyżony, czyli ostrożny.</li>
+        <li><strong>Kolor z próbą</strong> to kolor górnej granicy przedziału. Czerwony oznacza, że wynik jest pewnie poniżej
+          progu czerwonego. „?” oznacza, że sama średnia dawała gorszy kolor, ale spadek mieści się w błędzie próby.</li>
+        <li><strong>Wynik łączny</strong>: ważony wolumenem rozmów, czyli opisuje jakość wszystkich rozmów, oraz ważony liczbą
+          kontroli, czyli suma punktów / liczba kontroli. Ten drugi zmienia się, gdy zmienia się rozdział kontroli między
+          produktami, nawet jeśli jakość stoi w miejscu.</li>
+        <li><strong>Czy wynik łączny zauważy problem</strong>: spadek produktu do progu czerwonego obniża wynik łączny o
+          (typowy wynik produktu − próg czerwony) × udział produktu w wolumenie. Jeśli to za mało, żeby wynik łączny
+          wyszedł z zielonego, problem produktu jest w raporcie niewidoczny.</li>
+        <li><strong>Potrzebna próba</strong> (dla szerokości strefy bursztynowej w = zielony − czerwony):
+          minimum n = (σ / w)², przy którym strefa jest szeroka na 1 błąd standardowy; zalecane n = (2σ / w)².
+          Ocena dotyczy mediany liczby kontroli z ostatnich 4 kwartałów.</li>
+        <li><strong>Reguły statusu w raporcie</strong>: „obecnie” to kolor średniej ważonej liczbą kontroli, bez uwzględnienia
+          próby. Proponowane reguły używają wyniku ważonego wolumenem i koloru z próbą. „Łagodna” podnosi status do co najmniej
+          bursztynowego, gdy któryś produkt jest pewnie czerwony. „Najgorszy” bierze gorszy z koloru wyniku łącznego
+          i koloru najgorszego produktu.</li>
+      </ol>
+      <p class="muted">Format CSV (separator ; , lub tabulator, przecinek dziesiętny dozwolony):
+        <code>produkt;kwartal;srednia;liczba_kontroli;odchylenie;wolumen_rozmow</code>. Kolumny odchylenie i wolumen_rozmow są
+        opcjonalne. Można też wczytać surowy eksport z jedną kontrolą na wiersz (<code>produkt;kwartal;wynik[;wolumen_rozmow]</code>):
+        średnia, liczba kontroli i odchylenie zostaną wtedy policzone z wierszy.</p>
+    </details>
+  </main>
+
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+
+  <script src="js/anomalies.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/rates.js"></script>
+  <script src="js/rag.js"></script>
+  <script src="js/controls.js"></script>
+  <script src="js/glossary.js"></script>
+  <script src="js/sample-controls.js"></script>
+  <script src="js/controls-view.js"></script>
+</body>
+</html>

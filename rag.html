@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kalibracja progów RAG</title>
+  <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/rag.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <div>
+        <p class="crumb"><a href="index.html">← Wskaźniki kwartalne</a> · <a href="kontrole.html">Kontrole rozmów (RAG z próbą) →</a> · <a href="slownik.html">Słownik terminów</a> · <a href="zarzad.html">Widok zarządczy →</a></p>
+        <h1>Kalibracja progów RAG</h1>
+        <p class="muted">Obecne progi nałożone na historię wskaźników: czy kolory niosą informację, czy tylko szum.
+          Źródło danych: <span id="source"></span> · progi: <span id="thr-source"></span></p>
+      </div>
+    </header>
+
+    <section class="controls" aria-label="Ustawienia testu">
+      <label><span>Okno analizy <a class="help" data-term="okno-analizy" href="slownik.html#okno-analizy">?</a></span>
+        <select id="window">
+          <option value="0" selected>Cała historia</option>
+          <option value="16">Ostatnie 16 kw.</option>
+          <option value="12">Ostatnie 12 kw.</option>
+          <option value="8">Ostatnie 8 kw.</option>
+        </select>
+      </label>
+      <label><span>Metoda sugestii <a class="help" data-term="metoda-szumu" href="slownik.html#metoda-szumu">?</a></span>
+        <select id="method">
+          <option value="szum" selected>Szum: bursztyn od 1σ, czerwony od 2σ</option>
+          <option value="kwantyle">Rozkład docelowy (kwantyle)</option>
+        </select>
+      </label>
+      <label><span>Reguła zmiany koloru <a class="help" data-term="histereza" href="slownik.html#histereza">?</a></span>
+        <select id="rule">
+          <option value="brak" selected>Brak (kolor z każdego kwartału)</option>
+          <option value="potwierdzenie">Potwierdzenie przez 2 kwartały</option>
+          <option value="histereza">Histereza 0,5σ</option>
+        </select>
+      </label>
+      <fieldset class="target">
+        <legend>Rozkład docelowy, % <a class="help" data-term="rozklad-docelowy" href="slownik.html#rozklad-docelowy">?</a></legend>
+        <label><span class="rag-dot rag-G" aria-hidden="true"></span>Z <input id="t-G" type="number" min="0" max="100" step="5" value="70" inputmode="numeric"></label>
+        <label><span class="rag-dot rag-A" aria-hidden="true"></span>B <input id="t-A" type="number" min="0" max="100" step="5" value="20" inputmode="numeric"></label>
+        <label><span class="rag-dot rag-R" aria-hidden="true"></span>C <input id="t-R" type="number" min="0" max="100" step="5" value="10" inputmode="numeric"></label>
+      </fieldset>
+      <div class="control-buttons">
+        <label class="button">Wczytaj dane CSV
+          <input id="file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
+        </label>
+        <label class="button">Wczytaj progi CSV
+          <input id="thr-file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
+        </label>
+        <button id="reset" type="button" class="button button-ghost">Dane przykładowe</button>
+        <button id="export" type="button" class="button button-ghost">Pobierz progi CSV</button>
+      </div>
+    </section>
+
+    <div id="messages"></div>
+
+    <section id="summary" class="summary" aria-live="polite"></section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Progi i wynik testu</h2>
+        <div class="control-buttons">
+          <button id="apply-all" type="button" class="button button-ghost">Zastosuj wszystkie sugestie</button>
+          <button id="restore" type="button" class="button button-ghost">Przywróć progi wejściowe</button>
+        </div>
+      </div>
+      <p class="muted hint">Zmień próg, a wynik przeliczy się od razu. Zielony: wartość co najmniej (więcej = lepiej) lub co najwyżej
+        (mniej = lepiej) progu zielonego. Czerwony: wartość gorsza niż próg czerwony. Pomiędzy nimi bursztynowy.</p>
+      <div class="table-wrap">
+        <table id="thr-table" class="table rag-table">
+          <thead>
+            <tr>
+              <th>Wskaźnik</th>
+              <th>Kierunek</th>
+              <th class="num">Próg zielony</th>
+              <th class="num">Próg czerwony</th>
+              <th>Rozkład w oknie</th>
+              <th class="num" title="Zmiany statusu między kolejnymi kwartałami">Zmiany</th>
+              <th title="Istotny (Mann–Kendall p &lt; 0,05) i większy niż 2σ szumu">Trend <a class="help" data-term="trend" href="slownik.html#trend">?</a></th>
+              <th>Ocena</th>
+              <th>Sugestia <a class="help" data-term="metoda-szumu" href="slownik.html#metoda-szumu">?</a></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Podgląd raportu: <span id="report-quarter"></span></h2>
+        <span class="muted" id="report-rule"></span>
+      </div>
+      <p class="muted hint">Jak wskaźniki wyglądałyby w raporcie: kolor (z wybraną regułą zmiany), kierunek, odległość od progu,
+        postęp na ścieżce do celu i osobna flaga anomalii — zamiast samego koloru.</p>
+      <div class="table-wrap">
+        <table id="report-table" class="table rag-table report-table">
+          <thead>
+            <tr>
+              <th>Wskaźnik</th>
+              <th class="num">Wynik</th>
+              <th>Status</th>
+              <th>Trend</th>
+              <th>Odległość od progu</th>
+              <th>Ścieżka</th>
+              <th>Anomalia</th>
+              <th>Uwagi</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Historia statusów</h2>
+        <ul class="legend" aria-label="Legenda">
+          <li><span class="lg lg-value"></span>Wartość</li>
+          <li><span class="lg lg-zone rag-G"></span>Strefa zielona</li>
+          <li><span class="lg lg-zone rag-A"></span>Bursztynowa</li>
+          <li><span class="lg lg-zone rag-R"></span>Czerwona</li>
+          <li><span class="lg lg-sugg"></span>Progi sugerowane</li>
+          <li><span class="lg lg-path"></span>Ścieżka do celu</li>
+          <li><span class="lg lg-hist"></span>Progi z tamtego czasu</li>
+          <li><span class="lg lg-anomaly"></span>Anomalia (model z dashboardu)</li>
+        </ul>
+      </div>
+      <p class="muted hint">Kwartały poza oknem analizy są wyszarzone. Paski pod wykresem: RAG — status w każdym kwartale (Z / B / C);
+        „Po regule” — kolor z wybraną regułą zmiany; „Wtedy” — kolor według progów obowiązujących w danym kwartale; „Z bazą” — kolor z uwzględnieniem liczby obserwacji
+        (wskaźniki licznik / mianownik: gorszy kolor tylko przy pewnym przekroczeniu progu);
+        „Ścieżka” — wynik względem ścieżki do celu.</p>
+      <div id="cards" class="rag-cards"></div>
+    </section>
+
+    <details class="card method">
+      <summary><h2>Jak testowana jest kalibracja?</h2></summary>
+      <p>Obecne progi są nakładane na każdy kwartał w oknie analizy. Dobre progi RAG dają kolory, które coś znaczą:
+        zielony zwykle, bursztynowy jako wczesne ostrzeżenie, czerwony rzadko i nie przypadkiem. Test sprawdza:</p>
+      <ol>
+        <li><strong>Zawsze zielony</strong>: ani jednego kwartału poza zielonym, a typowa wartość leży ≥ 3σ od progu.
+          Takie progi niczego nie sygnalizują (bliżej niż 3σ to tylko informacja).</li>
+        <li><strong>Zawsze / chronicznie czerwony</strong>: czerwony w ≥ 50% kwartałów. Stały alarm przestaje alarmować.</li>
+        <li><strong>Bursztyn nie działa / węższy niż szum</strong>: przeskoki zielony↔czerwony z pominięciem bursztynu
+          albo strefa bursztynowa węższa niż 1σ szumu kwartalnego (problem poniżej 0,5σ). Wejście w czerwony w kwartale
+          wykrytej anomalii to szok, który powinien być czerwony, więc nie jest tu liczone.</li>
+        <li><strong>Migotanie</strong>: status zmienia się w ≥ 35% kolejnych kwartałów (problem od 50%, min. 5 zmian)
+          i co najmniej w 80% tak często, jak gdyby statusy były losowane niezależnie. Kolor zależy wtedy od szumu.</li>
+        <li><strong>Trend</strong>: udział kwartałów poza zielonym w pierwszych 8 i ostatnich 8 kwartałach okna różni się
+          istotnie (dokładny test Fishera, p &lt; 0,05). Statyczne progi przestają pasować do poziomu wskaźnika.</li>
+        <li><strong>Sezonowość</strong>: najgorszy kwartał roku istotnie częściej wypada poza zielonym niż pozostałe
+          (test Fishera, p &lt; 0,0125 z poprawką Bonferroniego, min. 3 lata danych dla każdego kwartału).</li>
+        <li><strong>Poprawa w czerwonym / pogorszenie w zielonym</strong>: kolor stoi w miejscu, a wskaźnik ma trend
+          istotny w teście Manna–Kendalla (p &lt; 0,05, na szeregu oczyszczonym z sezonowości), który w ostatnich 8 kwartałach
+          zmienił wynik o co najmniej 2σ. Zamiast „chronicznie czerwony” narzędzie podaje bieżące tempo (Theil–Sen
+          z ostatnich 8 kw.), tempo z ostatnich 4 kw. i prognozę wyjścia z czerwonego oraz wejścia w zielony. Przy takim
+          trendzie sugestie luzujące próg czerwony są blokowane: dopasowanie progów do historii goniłoby wynik.</li>
+        <li><strong>Długi bursztyn</strong>: co najmniej 3 kwartały bursztynu z rzędu — ani powrót, ani eskalacja.</li>
+        <li><strong>Kolor zmieniony przez zmianę progów</strong>: kolor zmienił się w kwartale zmiany progów (kolumna
+          <code>od_kwartalu</code>), choć wynik zmienił się o mniej niż typowy szum.</li>
+        <li><strong>Przeoczone anomalie</strong>: model z dashboardu wykrył niekorzystną anomalię, a RAG pokazał zielony.</li>
+        <li><strong>Rozkład docelowy</strong>: odległość udziałów Z/B/C od docelowych ≥ 0,35 (miara całkowitej zmienności).</li>
+      </ol>
+      <p><strong>σ szumu</strong> to odporne odchylenie reszt od wartości oczekiwanej z modelu anomalii (trend Theila–Sena
+        z sezonowością, bez kwartałów-anomalii), wyrażone w jednostkach wskaźnika na poziomie z okna analizy.</p>
+      <p><strong>Sugestie</strong> liczone są z kwartałów w oknie analizy. Metoda <em>szum</em> działa jak karta kontrolna:
+        zielony do 1σ od mediany, czerwony dalej niż 2σ w niekorzystną stronę. Metoda <em>kwantyle</em> ustawia progi tak,
+        żeby historia dała rozkład docelowy. Każda strefa bursztynowa ma co najmniej 1σ szerokości. Każda sugestia przechodzi
+        ten sam test, a jej ocena jest widoczna obok. Jeśli sugestia też wypada źle (trend, sezonowość),
+        problemem są statyczne progi jako takie, a nie ich wartości.</p>
+      <p><strong>Ścieżka dojścia do celu</strong> (rozwiń pod wykresem wskaźnika): cel, termin i kwartał startu.
+        Ścieżka biegnie liniowo od wartości w kwartale startu do celu. Kwartał jest zielony, gdy wynik jest na ścieżce
+        lub lepszy, bursztynowy przy odchyleniu do tolerancji (domyślnie 1σ), czerwony przy większym. Pod ścieżką
+        narzędzie porównuje tempo potrzebne do osiągnięcia celu z bieżącym i szacuje wynik w terminie. Ścieżka
+        zapisuje się w pliku progów (kolumny <code>cel</code>, <code>termin_celu</code>, <code>start_sciezki</code>,
+        <code>tolerancja_sigma</code>).</p>
+      <p><strong>Reguły zmiany koloru</strong> (podgląd na historii, ocena kalibracji pozostaje na surowych kolorach):
+        <em>potwierdzenie</em> — kolor zmienia się, gdy 2 kolejne kwartały są po tej samej stronie obecnego koloru; nowy kolor
+        to ostrożniejszy z dwóch, a kwartał-anomalia pogarsza kolor od razu. <em>Histereza</em> — pogorszenie od razu,
+        poprawa dopiero wtedy, gdy wynik jest o 0,5σ za progiem. Obie zmniejszają migotanie kosztem opóźnienia reakcji.</p>
+      <p><strong>Progi sezonowe</strong> (przełącznik w tabeli): progi dotyczą poziomu bez sezonowości, w każdym kwartale
+        przesuwa je indeks sezonowy z modelu anomalii. <strong>Historia progów</strong>: kilka wierszy wskaźnika w pliku progów
+        z kolumną <code>od_kwartalu</code> (lub zmienne progi w kolumnach pliku danych).</p>
+      <p class="muted">Jeśli próg jest celem biznesowym, a nie progiem ostrzegawczym, częsty czerwony może być zamierzony.
+        Test pokazuje wtedy, jak daleko cel leży od dotychczasowych wyników. Przy ~20 kwartałach historii wnioski
+        są orientacyjne, dlatego tekst każdej diagnozy podaje liczby, na których się opiera.</p>
+    </details>
+  </main>
+
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+
+  <script src="js/anomalies.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/rates.js"></script>
+  <script src="js/rag.js"></script>
+  <script src="js/glossary.js"></script>
+  <script src="js/sample-data.js"></script>
+  <script src="js/rag-view.js"></script>
+</body>
+</html>

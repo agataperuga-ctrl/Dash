@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Widok zarządczy</title>
+  <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/rag.css">
+  <link rel="stylesheet" href="css/zarzad.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head no-print">
+      <div>
+        <p class="crumb"><a href="index.html">← Wskaźniki kwartalne</a> · <a href="rag.html">Kalibracja progów RAG</a> · <a href="slownik.html">Słownik</a></p>
+        <h1>Widok zarządczy</h1>
+        <p class="muted">Jedna strona dla przełożonych: wyjątki u góry, zielone zwinięte, wnioski zamiast statystyki.
+          Komentarze, właściciele i terminy zapisują się w tej przeglądarce. Dane: <span id="source"></span> · progi: <span id="thr-source"></span></p>
+      </div>
+    </header>
+
+    <section class="controls no-print" aria-label="Ustawienia raportu">
+      <label>Kwartał
+        <select id="quarter"></select>
+      </label>
+      <label><span>Kolor <a class="help" data-term="potwierdzenie" href="slownik.html#potwierdzenie">?</a></span>
+        <select id="rule">
+          <option value="potwierdzenie" selected>Z potwierdzeniem przez 2 kw. (zalecane)</option>
+          <option value="histereza">Z histerezą 0,5σ</option>
+          <option value="brak">Bez reguły</option>
+        </select>
+      </label>
+      <div class="control-buttons">
+        <label class="button">Wczytaj dane CSV
+          <input id="file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
+        </label>
+        <label class="button">Wczytaj progi CSV
+          <input id="thr-file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
+        </label>
+        <button id="reset" type="button" class="button button-ghost">Dane przykładowe</button>
+      </div>
+      <div class="control-buttons">
+        <button id="print" type="button" class="button">Drukuj / PDF</button>
+        <button id="copy" type="button" class="button button-ghost">Kopiuj jako tekst</button>
+        <button id="clear" type="button" class="button button-ghost">Przywróć szkice</button>
+      </div>
+    </section>
+    <div id="messages" class="no-print" aria-live="polite"></div>
+
+    <article id="sheet" class="sheet" aria-label="Raport zarządczy">
+      <header class="sheet-head">
+        <h2 id="sheet-title"></h2>
+        <p id="sheet-sub" class="muted"></p>
+      </header>
+      <div id="headline" class="headline" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Najważniejsze wnioski (do edycji)"></div>
+      <p id="counter" class="counter"></p>
+      <div class="table-wrap">
+        <table id="exceptions" class="table mgmt-table">
+          <thead>
+            <tr>
+              <th>Wskaźnik</th>
+              <th class="num">Wynik</th>
+              <th>Status</th>
+              <th>Kierunek</th>
+              <th>Cel / ścieżka</th>
+              <th>Komentarz</th>
+              <th>Właściciel</th>
+              <th>Termin</th>
+              <th>Decyzja</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="greens" class="greens"></p>
+      <p id="footnote" class="footnote muted"></p>
+    </article>
+    <p class="muted hint no-print">Szare pola (komentarz, właściciel, termin, decyzja, wnioski) można edytować — kliknij i pisz.
+      Komentarze startują jako szkic wygenerowany z danych. Wpisana decyzja trafia do wniosków u góry.</p>
+  </main>
+
+  <script src="js/anomalies.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/rates.js"></script>
+  <script src="js/rag.js"></script>
+  <script src="js/glossary.js"></script>
+  <script src="js/management.js"></script>
+  <script src="js/sample-data.js"></script>
+  <script src="js/management-view.js"></script>
+</body>
+</html>
