@@ -1,0 +1,202 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Rag = require('../js/rag.js');
+const KpiData = require('../js/data.js');
+
+const START = 2020 * 4; // 2020-Q1
+
+// Deterministyczny szum (LCG), żeby testy były powtarzalne.
+function noise(seed) {
+  let s = seed;
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296 - 0.5;
+  };
+}
+
+function series(n, { base = 100, amp = 4, trend = 0, seasonal = [0, 0, 0, 0], seed = 3 } = {}) {
+  const rnd = noise(seed);
+  return Array.from({ length: n }, (_, i) => base + trend * i + seasonal[i % 4] + amp * rnd());
+}
+
+const kpi = (values, extra) => ({ name: 'Test', unit: '', direction: 'up', decimals: 1, values, ...extra });
+const codes = (r) => r.findings.map((f) => f.code);
+
+test('classify: granice stref dla obu kierunków', () => {
+  const up = { direction: 'up', green: 10, red: 5 };
+  assert.equal(Rag.classify(10, up), 'G');
+  assert.equal(Rag.classify(9.99, up), 'A');
+  assert.equal(Rag.classify(5, up), 'A');
+  assert.equal(Rag.classify(4.99, up), 'R');
+  const down = { direction: 'down', green: 5, red: 10 };
+  assert.equal(Rag.classify(5, down), 'G');
+  assert.equal(Rag.classify(10, down), 'A');
+  assert.equal(Rag.classify(10.01, down), 'R');
+  assert.equal(Rag.classify(null, up), null);
+  // green = red: brak strefy bursztynowej
+  const flat = { direction: 'up', green: 7, red: 7 };
+  assert.equal(Rag.classify(7, flat), 'G');
+  assert.equal(Rag.classify(6.9, flat), 'R');
+});
+
+test('validate i inferDirection', () => {
+  assert.equal(Rag.validate({ direction: 'up', green: 10, red: 5 }), null);
+  assert.match(Rag.validate({ direction: 'up', green: 5, red: 10 }), /nie może być wyższy/);
+  assert.match(Rag.validate({ direction: 'down', green: 10, red: 5 }), /nie może być niższy/);
+  assert.match(Rag.validate({ direction: null, green: 1, red: 0 }), /kierunek/);
+  assert.match(Rag.validate({ direction: 'up', green: NaN, red: 0 }), /oba progi/);
+  assert.equal(Rag.inferDirection(10, 5), 'up');
+  assert.equal(Rag.inferDirection(5, 10), 'down');
+  assert.equal(Rag.inferDirection(5, 5), null);
+});
+
+test('quantile (typ 7) i dokładny test Fishera', () => {
+  assert.equal(Rag.quantile([1, 2, 3, 4, 5], 0.5), 3);
+  assert.equal(Rag.quantile([1, 2, 3, 4], 0.25), 1.75);
+  // wartości referencyjne z R: fisher.test(matrix(c(a,c,b,d),2))$p.value
+  assert.ok(Math.abs(Rag.fisherExact(1, 9, 11, 3) - 0.002759) < 1e-5);
+  assert.ok(Math.abs(Rag.fisherExact(7, 1, 1, 7) - 130 / 12870) < 1e-9);
+  assert.ok(Math.abs(Rag.fisherExact(6, 2, 2, 6) - 0.131935) < 1e-5);
+  assert.ok(Math.abs(Rag.fisherExact(2, 2, 2, 2) - 1) < 1e-9);
+});
+
+test('zawsze zielony: problem, gdy progi daleko; informacja, gdy blisko', () => {
+  const v = series(20);
+  const far = Rag.evaluate(kpi(v), START, { direction: 'up', green: 50, red: 40 });
+  assert.ok(codes(far).includes('zawsze-zielony'));
+  assert.equal(far.verdict, 'zla');
+
+  const near = Rag.evaluate(kpi(v), START, { direction: 'up', green: Math.min(...v), red: Math.min(...v) - 5 });
+  assert.ok(near.marginTypical < 3);
+  assert.ok(codes(near).includes('zielony-blisko'));
+  assert.equal(near.findings.find((f) => f.code === 'zielony-blisko').level, 'info');
+  assert.notEqual(near.verdict, 'zla');
+});
+
+test('chronicznie czerwony', () => {
+  const v = series(20);
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 110, red: 101 });
+  assert.ok(r.all.shares.R >= 0.5);
+  assert.ok(codes(r).includes('chronicznie-czerwony'));
+});
+
+test('migotanie i wąski bursztyn: progi w środku szumu', () => {
+  const v = series(24, { amp: 10 });
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 100.3, red: 99.7 });
+  assert.ok(codes(r).includes('migotanie'), codes(r).join());
+  // wąski bursztyn albo (gdy nic w nim nie wylądowało) bursztyn martwy — diagnozy się wykluczają
+  assert.ok(codes(r).includes('waski-bursztyn') || codes(r).includes('brak-bursztynu'), codes(r).join());
+  assert.ok(r.amberRatio < 0.5);
+  assert.equal(r.verdict, 'zla');
+});
+
+test('przeskok w czerwony w kwartale anomalii nie świadczy o martwym bursztynie', () => {
+  const v = series(20, { amp: 2 });
+  v[12] = 60; // szok
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 95, red: 90 });
+  assert.equal(r.detection.points[12].severity, 'anomalia');
+  assert.equal(r.statuses[12], 'R');
+  assert.equal(r.all.counts.A, 0);
+  assert.equal(r.redNonAnomaly, 0);
+  assert.ok(!codes(r).includes('brak-bursztynu'));
+  assert.ok(!codes(r).includes('waski-bursztyn'));
+});
+
+test('brak bursztynu przy zwykłych spadkach w czerwony', () => {
+  const v = series(20, { amp: 10 });
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 98, red: 98 });
+  assert.equal(r.all.counts.A, 0);
+  assert.ok(r.all.counts.R > 0 && r.all.counts.G > 0);
+  assert.ok(codes(r).includes('brak-bursztynu'));
+});
+
+test('dryf: statyczne progi przy trendzie', () => {
+  const v = series(24, { trend: 2, amp: 2 });
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 120, red: 110 });
+  assert.ok(r.drift.p < 0.05);
+  assert.ok(codes(r).includes('dryf'));
+  // okno ostatnich 8 kwartałów: za krótkie na test dryfu
+  const w = Rag.evaluate(kpi(v), START, { direction: 'up', green: 120, red: 110 }, { window: 8 });
+  assert.equal(w.n, 8);
+  assert.equal(w.drift, null);
+});
+
+test('sezonowość statusu', () => {
+  const v = series(24, { seasonal: [-15, 0, 0, 0], amp: 2 });
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 95, red: 90 });
+  assert.equal(r.season.worst.quarter, 1);
+  assert.ok(codes(r).includes('sezonowosc'), codes(r).join());
+});
+
+test('przeoczona niekorzystna anomalia', () => {
+  const v = series(20, { amp: 2 });
+  v[10] = 80;
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 70, red: 60 });
+  assert.deepEqual(r.missed, [10]);
+  assert.ok(codes(r).includes('przeoczone-anomalie'));
+  // korzystna anomalia (w górę) nie jest przeoczeniem
+  const up = series(20, { amp: 2 });
+  up[10] = 130;
+  assert.deepEqual(Rag.evaluate(kpi(up), START, { direction: 'up', green: 70, red: 60 }).missed, []);
+});
+
+test('sugestia kwantylowa odtwarza rozkład docelowy', () => {
+  const v = Array.from({ length: 20 }, (_, i) => i + 1);
+  const up = Rag.suggest(v, 'up', { target: { G: 0.7, A: 0.2, R: 0.1 }, decimals: 2 });
+  assert.deepEqual([up.shares.G, up.shares.A, up.shares.R], [0.7, 0.2, 0.1]);
+  const down = Rag.suggest(v, 'down', { target: { G: 0.7, A: 0.2, R: 0.1 }, decimals: 2 });
+  assert.ok(down.green < down.red);
+  assert.deepEqual([down.shares.G, down.shares.A, down.shares.R], [0.7, 0.2, 0.1]);
+  assert.equal(Rag.suggest(v.slice(0, 5), 'up', {}), null);
+  assert.equal(Rag.suggest(v, null, {}), null);
+});
+
+test('sugestia: bursztyn co najmniej 1σ także po zaokrągleniu', () => {
+  const v = Array.from({ length: 12 }, (_, i) => 42 + (i % 2));
+  const s = Rag.suggest(v, 'up', { decimals: 0, sigma: 1.8 });
+  assert.ok(s.widened);
+  assert.ok(s.green - s.red >= 1.8, `${s.green} - ${s.red}`);
+  assert.ok(Number.isInteger(s.green) && Number.isInteger(s.red));
+});
+
+test('sugestia metodą szumu i jej własna ocena', () => {
+  const v = series(24, { amp: 6 });
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 100.5, red: 99.5 }, { method: 'szum' });
+  const sg = r.suggestion;
+  assert.equal(sg.method, 'szum');
+  assert.ok(sg.green - sg.red >= r.sigma * 0.99);
+  assert.ok(['dobra', 'korekta', 'zla'].includes(sg.verdict));
+  assert.ok(Array.isArray(sg.findings));
+  // bez progów: ocena „brak”, ale sugestia jest
+  const none = Rag.evaluate(kpi(v), START, { direction: 'up', green: NaN, red: NaN });
+  assert.equal(none.valid, false);
+  assert.equal(none.verdict, 'brak');
+  assert.ok(none.suggestion);
+});
+
+test('za mało danych', () => {
+  const r = Rag.evaluate(kpi([1, 2, 3, 4, 5]), START, { direction: 'up', green: 3, red: 2 });
+  assert.equal(r.verdict, 'brak');
+  assert.ok(codes(r).includes('malo-danych'));
+});
+
+test('parseCsv czyta opcjonalne kolumny progów (najnowsze wartości)', () => {
+  const csv = 'wskaznik;kwartal;wartosc;prog_zielony;prog_czerwony\n'
+    + 'A;2024-Q1;10;8;6\n'
+    + 'A;2024-Q2;11;9;7\n'
+    + 'B;2024-Q1;5;;\n';
+  const d = KpiData.parseCsv(csv);
+  const a = d.kpis.find((k) => k.name === 'A');
+  assert.deepEqual(a.thresholds, { green: 9, red: 7, varied: true });
+  assert.equal(d.kpis.find((k) => k.name === 'B').thresholds, undefined);
+});
+
+test('parseThresholdsCsv: przecinek dziesiętny, kierunek z danych lub z progów', () => {
+  const { map, errors } = Rag.parseThresholdsCsv(
+    'Wskaźnik;Kierunek;Próg zielony;Próg czerwony\nNPS;wyżej;43;42\nCAC;;300;350\nRotacja;niżej;3,0;3,2\nZły;;x;1\n', KpiData);
+  assert.deepEqual(map.get('NPS'), { direction: 'up', green: 43, red: 42 });
+  assert.deepEqual(map.get('CAC'), { direction: 'down', green: 300, red: 350 });
+  assert.deepEqual(map.get('Rotacja'), { direction: 'down', green: 3, red: 3.2 });
+  assert.equal(errors.length, 1);
+  assert.match(Rag.parseThresholdsCsv('a;b\n1;2', KpiData).errors[0], /wymaga kolumn/);
+});

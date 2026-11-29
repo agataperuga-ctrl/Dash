@@ -3,6 +3,8 @@
 Statyczny dashboard (HTML + JS, bez zależności i bez budowania) prezentujący wyniki kwartalne
 wskaźników oraz automatycznie wykryte anomalie.
 
+Obok dashboardu działa **narzędzie do kalibracji progów RAG** (`rag.html`, link w nagłówku dashboardu) — zob. niżej.
+
 Repozytorium zawiera też osobną aplikację do scalpingu — zob. [`scalping/README.md`](scalping/README.md).
 
 ## Uruchomienie
@@ -49,6 +51,47 @@ Dla każdego wskaźnika osobno (`js/anomalies.js`):
    Anomalia przy |z| ≥ 3,5 (standardowa czułość), „do obserwacji” przy |z| ≥ 2,5.
 
 Wymagane minimum to 8 kwartałów na wskaźnik.
+
+## Kalibracja progów RAG (`rag.html`)
+
+Narzędzie nakłada obecne progi czerwony / bursztynowy / zielony na historię każdego wskaźnika i sprawdza,
+czy wynikające z nich statusy niosą informację. Dane wczytuje się tak samo jak w dashboardzie; progi:
+
+- w osobnym pliku (**Wczytaj progi CSV**), wzór: `data/progi-rag-przyklad.csv`
+  ```
+  wskaznik;kierunek;prog_zielony;prog_czerwony
+  NPS;wyżej;43;42
+  ```
+- albo w kolumnach `prog_zielony` / `prog_czerwony` pliku z danymi (jeśli zmieniały się w czasie, użyte są najnowsze),
+- albo wpisane wprost w tabeli; każda zmiana przelicza wynik od razu. **Pobierz progi CSV** zapisuje bieżący stan.
+
+Reguła: dla „więcej = lepiej” zielony, gdy `wartość ≥ próg zielony`, czerwony, gdy `wartość < próg czerwony`;
+dla „mniej = lepiej” odwrotnie (`≤` / `>`). Pomiędzy progami jest strefa bursztynowa.
+
+Wykrywane problemy (`js/rag.js`, stałe w `RULES`):
+
+| Diagnoza | Kryterium |
+|---|---|
+| Zawsze zielony | brak kwartałów poza zielonym, typowa wartość ≥ 3σ od progu (bliżej to tylko informacja) |
+| Zawsze / chronicznie czerwony | czerwony w ≥ 50% kwartałów |
+| Strefa bursztynowa nie działa / węższa niż szum | przeskoki zielony↔czerwony z pominięciem bursztynu lub szerokość < 1σ (problem < 0,5σ); wejście w czerwony w kwartale-anomalii się nie liczy |
+| Migotanie | zmiana statusu w ≥ 35% kolejnych kwartałów (problem ≥ 50%, min. 5 zmian) i ≥ 80% tego, co dałyby statusy losowane niezależnie |
+| Progi nie nadążają za trendem | udział „poza zielonym” w pierwszych vs ostatnich 8 kwartałach okna, dokładny test Fishera p < 0,05 |
+| Status zależy od pory roku | najgorszy kwartał roku vs pozostałe, test Fishera p < 0,0125 (Bonferroni), min. 3 lata danych dla każdego kwartału |
+| Przeoczone anomalie | niekorzystna anomalia z modelu dashboardu przy zielonym statusie |
+| Rozkład odbiega od docelowego | odległość całkowitej zmienności od rozkładu docelowego (domyślnie 70/20/10) ≥ 0,35 |
+
+σ to odporne odchylenie reszt modelu anomalii (bez kwartałów-anomalii), w jednostkach wskaźnika.
+Ocena: dowolny problem → „źle skalibrowany”, uwaga → „do przeglądu”, inaczej → „dobrze skalibrowany”.
+
+**Sugerowane progi** liczone są z kwartałów w wybranym oknie analizy (cała historia lub ostatnie 8/12/16 kw.):
+metoda *szum* (domyślna, jak karta kontrolna: zielony do 1σ od mediany, czerwony dalej niż 2σ) lub
+*kwantyle* (progi dające rozkład docelowy). Strefa bursztynowa ma zawsze co najmniej 1σ, także po zaokrągleniu.
+Każda sugestia przechodzi ten sam test, a jej ocena jest pokazywana obok. Jeśli i ona wypada źle (np. przy trendzie
+lub sezonowości), problemem są statyczne progi jako takie, a nie ich wartości.
+
+Przykładowe progi są celowo różnie skalibrowane, żeby pokazać każdy typ problemu. Przy ~20 kwartałach historii
+wnioski są orientacyjne, dlatego każda diagnoza podaje liczby, na których się opiera.
 
 ## Testy
 

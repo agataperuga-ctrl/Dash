@@ -140,3 +140,14 @@ Rotacja pracowników;%;niżej;2026-Q1;4.12
 Rotacja pracowników;%;niżej;2026-Q2;2.99
 Rotacja pracowników;%;niżej;2026-Q3;3.17
 `;
+
+// Przykładowe progi RAG — celowo różnie skalibrowane, żeby pokazać typowe problemy.
+window.SAMPLE_RAG_CSV = `
+wskaznik;kierunek;prog_zielony;prog_czerwony
+Przychody;wyżej;150;130
+Marża EBITDA;wyżej;17.9;17.5
+Nowi klienci;wyżej;2600;2400
+Koszt pozyskania klienta (CAC);niżej;480;550
+NPS;wyżej;43;42
+Rotacja pracowników;niżej;3.0;3.2
+`;

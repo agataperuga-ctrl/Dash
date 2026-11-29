@@ -79,6 +79,7 @@ h3 { font-size: 14px; color: var(--ink-2); font-weight: 500; }
 
 .page { max-width: 1280px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px; }
 .page > * { min-width: 0; }
+.page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .page-head p { margin: 4px 0 0; }
 
 /* filtry */
@@ -89,7 +90,7 @@ select, .button {
   border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; min-height: 36px;
 }
 .control-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.button { cursor: pointer; display: inline-flex; align-items: center; }
+.button { cursor: pointer; display: inline-flex; align-items: center; text-decoration: none; }
 .button:hover { background: var(--selected); }
 .button:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .button-ghost { background: transparent; }

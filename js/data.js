@@ -16,6 +16,8 @@
     direction: ['kierunek', 'direction', 'cel'],
     quarter: ['kwartal', 'quarter', 'okres', 'period'],
     value: ['wartosc', 'value'],
+    green: ['prog_zielony', 'prog zielony', 'zielony', 'green'],
+    red: ['prog_czerwony', 'prog czerwony', 'czerwony', 'red'],
   };
 
   function normalizeHeader(h) {
@@ -98,7 +100,7 @@
       if (q === null) { errors.push(`Wiersz ${line}: nierozpoznany kwartał „${r[col.quarter]}”.`); return; }
       if (!Number.isFinite(num.value)) { errors.push(`Wiersz ${line}: nieprawidłowa wartość „${r[col.value]}”.`); return; }
       if (!byName.has(name)) {
-        byName.set(name, { name, unit: '', direction: null, decimals: 0, obs: new Map() });
+        byName.set(name, { name, unit: '', direction: null, decimals: 0, obs: new Map(), thr: new Map() });
       }
       const k = byName.get(name);
       if (col.unit >= 0 && r[col.unit] && !k.unit) k.unit = r[col.unit].trim();
@@ -106,6 +108,10 @@
       k.decimals = Math.min(2, Math.max(k.decimals, num.decimals));
       if (k.obs.has(q)) errors.push(`Wiersz ${line}: zdublowany kwartał ${Anomalies.quarterLabel(q)} dla „${name}” — użyto ostatniej wartości.`);
       k.obs.set(q, num.value);
+      // Opcjonalne progi RAG w kolumnach prog_zielony / prog_czerwony (zapamiętywane per kwartał).
+      const g = col.green >= 0 ? parseNumber(r[col.green] || '').value : NaN;
+      const rd = col.red >= 0 ? parseNumber(r[col.red] || '').value : NaN;
+      if (Number.isFinite(g) || Number.isFinite(rd)) k.thr.set(q, { green: g, red: rd });
     });
 
     const all = [...byName.values()].flatMap((k) => [...k.obs.keys()]);
@@ -115,10 +121,16 @@
     const kpis = [...byName.values()].map((k) => {
       const values = [];
       for (let q = start; q <= end; q++) values.push(k.obs.has(q) ? k.obs.get(q) : null);
-      return { name: k.name, unit: k.unit, direction: k.direction, decimals: k.decimals, values };
+      const out = { name: k.name, unit: k.unit, direction: k.direction, decimals: k.decimals, values };
+      if (k.thr.size) {
+        const latest = k.thr.get(Math.max(...k.thr.keys()));
+        const sig = (t) => t.green + '|' + t.red;
+        out.thresholds = { green: latest.green, red: latest.red, varied: new Set([...k.thr.values()].map(sig)).size > 1 };
+      }
+      return out;
     });
     return { kpis, start, end, errors };
   }
 
-  return { parseCsv, parseNumber, parseDirection };
+  return { parseCsv, parseNumber, parseDirection, splitRows, normalizeHeader };
 });
