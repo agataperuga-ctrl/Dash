@@ -112,6 +112,31 @@ i — jeśli celu nie uda się osiągnąć w terminie — kiedy zostałby osiąg
 Przykładowe progi są celowo różnie skalibrowane, żeby pokazać każdy typ problemu. Przy ~20 kwartałach historii
 wnioski są orientacyjne, dlatego każda diagnoza podaje liczby, na których się opiera.
 
+## Kontrole rozmów: RAG z uwzględnieniem próby (`kontrole.html`)
+
+Dla wskaźnika złożonego z produktów, w którym każdy produkt ma inną liczbę kontroli (ocena punktowa 0–100, więcej = lepiej).
+
+Format CSV (wzór: `data/kontrole-przyklad.csv`):
+```
+produkt;kwartal;srednia;liczba_kontroli;odchylenie;wolumen_rozmow
+Kredyt gotówkowy;2025-Q4;85,9;120;11,3;8244
+```
+`odchylenie` (ocen pojedynczych rozmów) i `wolumen_rozmow` są opcjonalne. Można też wczytać surowy eksport
+z jedną kontrolą na wiersz (`produkt;kwartal;wynik[;wolumen_rozmow]`) — średnie, n i odchylenia zostaną policzone.
+
+Co liczy (`js/controls.js`):
+- **błąd próby produktu**: SE = odchylenie / √n i przedział ufności (90 / 95 / 99%); bez kolumny `odchylenie`
+  szacunek σ² ≈ mediana(n·(x − m)²) / 0,4549 z wahań między kwartałami (zawyżony, gdy jakość się zmieniała),
+- **kolor bez próby** (sama średnia) i **z próbą** (górna granica przedziału: czerwony tylko przy pewnym spadku);
+  „?” = spadek w granicach błędu próby,
+- **wynik łączny** ważony wolumenem rozmów (jakość wszystkich rozmów) i ważony liczbą kontroli (suma punktów / kontrole),
+- **reguły statusu w raporcie**: obecnie (kolor średniej ważonej kontrolami), łącznie z próbą, łagodna
+  (produkt pewnie czerwony → co najmniej bursztyn), najgorszy produkt — z podglądem na historii,
+- diagnozy: problem produktu ukryty w zielonym wyniku łącznym, wynik łączny „ślepy” na produkt (spadek produktu
+  do progu czerwonego nie wyprowadza wyniku łącznego z zielonego), za mała próba (minimum n = (σ/w)²,
+  zalecane (2σ/w)², w = szerokość bursztynu; mediana z ostatnich 4 kw.), kolor z losowania, wpływ ważenia;
+  plus test kalibracji wyniku łącznego w czasie z `rag.html`.
+
 ## Testy
 
 ```

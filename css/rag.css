@@ -179,3 +179,18 @@
 .path-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: 13px; }
 .path-summary p { margin: 0; font-size: 13px; color: var(--ink-2); }
 .rag-card-body { display: grid; gap: 10px; min-width: 0; }
+
+/* kontrole rozmów */
+.series-sample { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.ci-bar { stroke: var(--series); stroke-width: 1.5; stroke-opacity: 0.7; }
+.lg-sample { width: 16px; height: 0; border-top: 1.5px dashed var(--ink-2); }
+.lg-ci { width: 2px; height: 12px; background: var(--series); position: relative; }
+.lg-uncertain { font-size: 11px; font-weight: 700; width: 16px; height: 14px; border-radius: 2px; background: var(--rag-g); color: #fff; display: inline-grid; place-items: center; }
+.tip-row-2 { grid-template-columns: 1fr auto; gap: 12px; }
+.tip-row-2 strong { text-align: right; }
+.thr-input.is-invalid { border-color: var(--critical); }
+.head-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.product-findings > summary { cursor: pointer; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.calib-box { margin-top: 12px; }
+.calib-box p + p { margin-top: 4px; }
+#findings { margin-top: 8px; }
