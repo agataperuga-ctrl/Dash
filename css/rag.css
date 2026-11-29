@@ -47,9 +47,11 @@
 }
 .target input { width: 64px; }
 .target-msg { flex-basis: 100%; }
-.thr-input { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+.thr-input { width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
 .rag-table select { min-height: 34px; padding: 5px 8px; }
-.rag-table td, .rag-table th { vertical-align: middle; }
+.rag-table td, .rag-table th { vertical-align: middle; padding: 7px 6px; }
+.rag-table .dist-bar { width: 64px; }
+.rag-table th[scope="row"] { white-space: normal; min-width: 120px; }
 .rag-table .unit { font-size: 12px; }
 .rag-table tr.has-error .thr-input { border-color: var(--critical); }
 .row-error { color: var(--bad); font-size: 12px; white-space: normal; }
@@ -149,5 +151,31 @@
   .rag-table td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
   .rag-table td.num { text-align: left; }
   .rag-table td.sugg { grid-column: 1 / -1; }
-  .thr-input, .rag-table select { width: 100%; }
+  .rag-table .thr-input, .rag-table select { width: 100%; }
 }
+
+/* trend i ścieżka */
+.trend { white-space: nowrap; font-weight: 600; font-size: 12px; }
+.trend-none { color: var(--muted); font-weight: 400; }
+.path-line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 8 4; stroke-linecap: round; }
+.lg-path { width: 18px; height: 0; border-top: 2px dashed var(--ink); }
+.key-path { border-top: 2px dashed var(--ink); }
+.strip-label { font-size: 10px; }
+.path-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.path-box > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.path-box[open] > summary { margin-bottom: 6px; }
+.path-help { margin: 0 0 8px; font-size: 12px; }
+.path-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
+.path-field { display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); }
+.path-field .muted { font-size: 11px; }
+.q-input {
+  font: inherit; color: var(--ink); background: var(--surface); width: 96px;
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 8px; min-height: 36px;
+}
+.tol-input { width: 72px; }
+.path-error:empty { display: none; }
+.path-error { margin: 6px 0 0; }
+.path-summary { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); }
+.path-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: 13px; }
+.path-summary p { margin: 0; font-size: 13px; color: var(--ink-2); }
+.rag-card-body { display: grid; gap: 10px; min-width: 0; }

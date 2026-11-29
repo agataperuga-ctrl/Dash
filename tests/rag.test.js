@@ -200,3 +200,111 @@ test('parseThresholdsCsv: przecinek dziesiętny, kierunek z danych lub z progów
   assert.equal(errors.length, 1);
   assert.match(Rag.parseThresholdsCsv('a;b\n1;2', KpiData).errors[0], /wymaga kolumn/);
 });
+
+// ---------- trend i ścieżka ----------
+
+test('Mann–Kendall i Theil–Sen', () => {
+  const up = Rag.mannKendall([1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(up.S, 28);
+  assert.ok(up.p < 0.001);
+  const flat = Rag.mannKendall([5, 5, 5, 5, 5, 5]);
+  assert.equal(flat.p, 1);
+  // n = 8, S = 28: var = 8·7·21/18, z = 27/√var = 3,3404, p = erfc(z/√2) = 0,00083663
+  assert.ok(Math.abs(up.p - 0.00083663) < 1e-6, String(up.p));
+  // jeden punkt odstający na pięć nie zmienia nachylenia (mediana 10 nachyleń par)
+  const ts = Rag.theilSen([[0, 1], [1, 3], [2, 5], [3, 7], [4, 100]]);
+  assert.equal(ts.slope, 2);
+});
+
+test('quartersUntil: 0, gdy linia trendu już przekroczyła próg', () => {
+  const tr = { slope: -2, level: 29 };
+  assert.equal(Rag.quartersUntil(tr, 25), 2);
+  assert.equal(Rag.quartersUntil(tr, 15), 7);
+  assert.equal(Rag.quartersUntil(tr, 30), 0);
+  assert.equal(Rag.quartersUntil({ slope: 0, level: 29 }, 25), null);
+});
+
+// Rezygnacja kart 15M: 3,5 roku płasko ~44–45%, potem spadek do 29% (mniej = lepiej, czerwony > 25, zielony ≤ 15).
+const CHURN = [43.8, 44.6, 44.1, 45.2, 44.3, 43.5, 44.9, 45.6, 44.0, 44.8, 45.3, 44.4, 45.1, 44.7,
+  45.0, 42.6, 40.1, 38.0, 35.6, 33.8, 32.0, 30.4, 29.0];
+const START21 = 2021 * 4;
+const churn = { name: 'Rezygnacja kart 15M', unit: '%', direction: 'down', decimals: 1, values: CHURN };
+const churnThr = { direction: 'down', green: 15, red: 25 };
+
+test('poprawa w czerwonym zamiast „zawsze czerwony”, z prognozą z bieżącego tempa', () => {
+  const r = Rag.evaluate(churn, START21, churnThr, { method: 'szum' });
+  assert.equal(r.all.shares.R, 1);
+  assert.ok(r.trend.relevant && r.trend.favourable);
+  assert.ok(codes(r).includes('poprawa-w-czerwonym'));
+  assert.ok(!codes(r).includes('zawsze-czerwony'));
+  assert.equal(r.verdict, 'korekta');
+  // tempo z ostatnich 8 kw., nie z prostej przez całą historię (ta dałaby ~−0,5 i prognozę na lata 30.)
+  assert.ok(r.trend.slope < -1.5 && r.trend.slope > -2.5, String(r.trend.slope));
+  assert.ok(r.trend.windowSlope > -1, String(r.trend.windowSlope));
+  assert.equal(r.etaAmber, 2);
+  assert.equal(r.etaGreen, 7);
+  // sugestia luzująca próg czerwony pod obecny wynik jest blokowana
+  assert.ok(r.suggestion.red > churnThr.red);
+  assert.match(r.suggestion.blocked, /trend/);
+});
+
+test('trend istotny statystycznie, ale znikomy wobec szumu, nie zdejmuje „chronicznie czerwony”', () => {
+  const v = series(24, { base: 3.3, amp: 0.3, trend: -0.004, seed: 7 });
+  const r = Rag.evaluate(kpi(v, { direction: 'down' }), START, { direction: 'down', green: 3.0, red: 3.1 });
+  assert.equal(r.trend.relevant, false);
+  assert.ok(codes(r).includes('chronicznie-czerwony') || codes(r).includes('zawsze-czerwony'), codes(r).join());
+  assert.ok(!codes(r).includes('poprawa-w-czerwonym'));
+});
+
+test('pogorszenie w zielonym', () => {
+  const v = series(20, { base: 100, amp: 1, trend: -1 });
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 60, red: 50 });
+  assert.equal(r.all.shares.G, 1);
+  assert.ok(codes(r).includes('pogorszenie-w-zielonym'), codes(r).join());
+  assert.ok(r.etaWorse > 0);
+});
+
+test('ścieżka dojścia do celu: statusy, tempo potrzebne i prognoza', () => {
+  const path = { startQ: 2024 * 4 + 2, target: 15, targetQ: 2027 * 4 + 3, tolerance: 1 };
+  const r = Rag.evaluate(churn, START21, churnThr, { path });
+  const p = r.path;
+  assert.ok(p.valid);
+  assert.equal(p.startValue, 45.0);
+  // przed startem ścieżki brak oceny
+  assert.equal(p.statuses[13], null);
+  assert.equal(p.statuses[14], 'G');
+  // 2026-Q3: ścieżka 45 − 30·8/13 ≈ 26,54; wynik 29,0 → gorzej o ≈ 2,46 (> 1σ) → czerwony
+  assert.ok(Math.abs(p.last.path - (45 - 30 * 8 / 13)) < 1e-9);
+  assert.equal(p.last.status, 'R');
+  assert.ok(Math.abs(p.projection.requiredSlope - (15 - 29) / 5) < 1e-9);
+  assert.equal(p.projection.onTrack, false);
+  assert.equal(p.projection.reachQ, 2028 * 4 + 1);
+  // dłuższy termin: w zasięgu
+  const later = Rag.evaluate(churn, START21, churnThr, { path: { ...path, targetQ: 2028 * 4 + 1 } }).path;
+  assert.equal(later.projection.onTrack, true);
+  // błędy
+  assert.match(Rag.evaluate(churn, START21, churnThr, { path: { ...path, targetQ: path.startQ } }).path.error, /później/);
+  assert.match(Rag.evaluate(churn, START21, churnThr, { path: { ...path, target: NaN } }).path.error, /celu/);
+});
+
+test('ścieżka: kierunek „więcej = lepiej” i trend w złą stronę', () => {
+  const v = series(16, { base: 50, amp: 0.5, trend: -0.5 });
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 60, red: 55 },
+    { path: { startQ: START + 8, target: 60, targetQ: START + 20 } });
+  assert.ok(r.path.valid);
+  assert.equal(r.path.last.status, 'R');
+  assert.equal(r.path.projection.reachQ, null);
+  assert.equal(r.path.projection.onTrack, false);
+});
+
+test('parseThresholdsCsv: kolumny ścieżki', () => {
+  const { map, errors } = Rag.parseThresholdsCsv(
+    'wskaznik;kierunek;prog_zielony;prog_czerwony;cel;termin_celu;start_sciezki;tolerancja_sigma\n'
+    + 'Churn;niżej;15;25;15;2027-Q4;2024-Q3;1,5\n'
+    + 'Bez;niżej;15;25;;;;\n'
+    + 'Zła;niżej;15;25;15;;;\n', KpiData);
+  assert.deepEqual(map.get('Churn').path, { target: 15, targetQ: 2027 * 4 + 3, startQ: 2024 * 4 + 2, tolerance: 1.5 });
+  assert.equal(map.get('Bez').path, undefined);
+  assert.equal(map.get('Zła').path, undefined);
+  assert.equal(errors.length, 1);
+});

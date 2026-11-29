@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const { quarterLabel } = window.Anomalies;
+  const { quarterLabel, parseQuarter } = window.Anomalies;
   const { parseCsv, parseNumber } = window.KpiData;
   const Rag = window.Rag;
 
@@ -16,6 +16,11 @@
     uwaga: { icon: '?', label: 'Uwaga' },
     info: { icon: 'i', label: 'Informacja' },
     ok: { icon: '✓', label: 'W porządku' },
+  };
+  const PATH_STATUS = {
+    G: { label: 'Na ścieżce', chip: 'norma', icon: '✓', name: 'na ścieżce lub lepiej' },
+    A: { label: 'Lekko za ścieżką', chip: 'obserwacja', icon: '?', name: 'lekko za ścieżką' },
+    R: { label: 'Wyraźnie za ścieżką', chip: 'anomalia', icon: '!', name: 'wyraźnie za ścieżką' },
   };
   const STATUS = {
     G: { letter: 'Z', name: 'zielony' },
@@ -100,6 +105,28 @@
       : `Z ≥ ${fmtThr(thr.green)} · C < ${fmtThr(thr.red)}`;
   }
 
+  function slopeText(v, kpi) {
+    if (!isNum(v)) return '—';
+    const a = Math.abs(v);
+    const d = a >= 100 ? 0 : a >= 10 ? 1 : a >= 0.1 ? 2 : 3;
+    const u = kpi.unit === '%' ? ' p.p.' : kpi.unit ? ' ' + kpi.unit : '';
+    return (v > 0 ? '+' : v < 0 ? '−' : '') + a.toLocaleString('pl-PL', { maximumFractionDigits: d }) + u + '/kw.';
+  }
+
+  // Trend: strzałka + słowo (nie sam kolor); „brak” = nieistotny statystycznie albo znikomy wobec szumu.
+  function trendBadge(kpi, r) {
+    const t = r.trend;
+    if (!t) return el('span', { class: 'muted', text: '—' });
+    if (!t.relevant) {
+      return el('span', { class: 'trend trend-none', title: t.significant ? 'Istotny statystycznie, ale mniejszy niż 2σ szumu' : `Brak istotnego trendu (p = ${t.p.toFixed(3).replace('.', ',')})` },
+        el('span', { 'aria-hidden': 'true', text: '→ ' }), 'brak');
+    }
+    const good = t.favourable;
+    const arrow = t.slope > 0 ? '↗' : '↘';
+    return el('span', { class: 'trend tone-' + (good === null ? 'neutral' : good ? 'good' : 'bad'), title: slopeText(t.slope, kpi) + ` (p = ${t.p.toFixed(3).replace('.', ',')})` },
+      el('span', { 'aria-hidden': 'true', text: arrow + ' ' }), good === null ? slopeText(t.slope, kpi) : good ? 'poprawa' : 'pogorszenie');
+  }
+
   function verdictChip(verdict, small) {
     const v = VERDICT[verdict] || VERDICT.brak;
     return el('span', { class: 'chip chip-' + v.chip + (small ? ' chip-small' : '') },
@@ -121,14 +148,19 @@
   // ---------- model ----------
 
   function evaluateOne(kpi) {
-    const r = Rag.evaluate(kpi, state.data.start, state.thr.get(kpi.name),
-      { window: state.window, method: state.method, target: state.target });
+    const thr = state.thr.get(kpi.name);
+    const r = Rag.evaluate(kpi, state.data.start, thr,
+      { window: state.window, method: state.method, target: state.target, path: thr && thr.path ? thr.path : null });
     state.results.set(kpi.name, r);
     return r;
   }
 
   function evaluateAll() {
     for (const kpi of state.data.kpis) evaluateOne(kpi);
+  }
+
+  function clone(t) {
+    return { ...t, path: t.path ? { ...t.path } : undefined };
   }
 
   function blankThr(kpi) {
@@ -173,7 +205,7 @@
         carried++;
       }
       state.thr.set(kpi.name, t || blankThr(kpi));
-      state.original.set(kpi.name, { ...(t || blankThr(kpi)) });
+      state.original.set(kpi.name, clone(t || blankThr(kpi)));
     }
     state.thrSource = fromColumns ? 'kolumny w pliku danych' : carried ? state.thrSource : 'brak — wpisz w tabeli lub wczytaj plik';
     showMessages(notes, 'Progi', 'warn');
@@ -198,8 +230,9 @@
       if (!t) continue;
       matched++;
       const thr = { ...t, direction: t.direction || kpi.direction };
+      if (!thr.path && state.thr.get(kpi.name) && state.thr.get(kpi.name).path) thr.path = state.thr.get(kpi.name).path;
       state.thr.set(kpi.name, thr);
-      state.original.set(kpi.name, { ...thr });
+      state.original.set(kpi.name, clone(thr));
     }
     if (unknown.length) showMessages(unknown.map((n) => `Brak wskaźnika „${n}” w danych — pominięto.`), 'Progi');
     if (!matched && !silent) {
@@ -231,7 +264,8 @@
       const red = el('input', { class: 'thr-input', inputmode: 'decimal', autocomplete: 'off', value: fmtThr(thr.red), 'aria-label': `Próg czerwony: ${kpi.name}` });
       const onEdit = () => {
         const parse = (s) => parseNumber(String(s).replace('−', '-')).value;
-        state.thr.set(kpi.name, { direction: dir.value || null, green: parse(green.value), red: parse(red.value) });
+        const prev = state.thr.get(kpi.name) || {};
+        state.thr.set(kpi.name, { ...prev, direction: dir.value || null, green: parse(green.value), red: parse(red.value) });
         refresh(kpi);
       };
       dir.addEventListener('change', onEdit);
@@ -240,6 +274,7 @@
 
       const cells = {
         dist: el('td', { 'data-label': 'Rozkład Z / B / C' }), changes: el('td', { class: 'num', 'data-label': 'Zmiany' }),
+        trend: el('td', { 'data-label': 'Trend' }),
         verdict: el('td', { 'data-label': 'Ocena' }), sugg: el('td', { class: 'sugg', 'data-label': 'Sugestia' }),
       };
       const nameCell = el('th', { scope: 'row' },
@@ -247,7 +282,7 @@
         kpi.unit ? el('span', { class: 'muted unit', text: ' ' + kpi.unit }) : null);
       const tr = el('tr', {}, nameCell, el('td', { 'data-label': 'Kierunek' }, dir),
         el('td', { class: 'num', 'data-label': 'Próg zielony' }, green), el('td', { class: 'num', 'data-label': 'Próg czerwony' }, red),
-        cells.dist, cells.changes, cells.verdict, cells.sugg);
+        cells.dist, cells.changes, cells.trend, cells.verdict, cells.sugg);
       tbody.append(tr);
       state.rows.set(kpi.name, { tr, dir, green, red, cells });
     }
@@ -263,9 +298,9 @@
 
   function applySuggestion(kpi) {
     const r = state.results.get(kpi.name);
-    if (!r.suggestion) return;
+    if (!r.suggestion || r.suggestion.blocked) return;
     const { direction, green, red } = r.suggestion;
-    state.thr.set(kpi.name, { direction, green, red });
+    state.thr.set(kpi.name, { ...state.thr.get(kpi.name), direction, green, red });
     setInputs(kpi);
     refresh(kpi);
   }
@@ -277,15 +312,22 @@
     cells.dist.replaceChildren(r.valid ? distBar(r.all.shares) : el('span', { class: 'row-error', text: r.error }));
     cells.changes.textContent = r.valid ? `${r.changes} / ${r.pairs}` : '—';
     cells.verdict.replaceChildren(verdictChip(r.verdict, true));
+    cells.trend.replaceChildren(trendBadge(kpi, r));
     cells.sugg.replaceChildren();
     const sg = r.suggestion;
     if (sg) {
       const same = r.valid && sg.green === r.thresholds.green && sg.red === r.thresholds.red && sg.direction === r.thresholds.direction;
-      cells.sugg.append(el('span', { class: 'sugg-rule', text: rule(sg) }), el('span', { class: 'sugg-line' }, verdictChip(sg.verdict, true), el('button', {
-        type: 'button', class: 'button button-small', disabled: same ? '' : null,
-        text: same ? 'Zastosowano' : 'Zastosuj', onclick: () => applySuggestion(kpi),
-        title: `Ustaw sugerowane progi dla „${kpi.name}”`,
-      })));
+      if (sg.blocked) {
+        cells.sugg.append(el('span', { class: 'sugg-rule muted', text: rule(sg) }), el('span', { class: 'sugg-line' },
+          el('span', { class: 'chip chip-brak chip-small', title: sg.blocked },
+            el('span', { class: 'chip-icon', 'aria-hidden': 'true', text: '–' }), el('span', { text: 'Nie zalecana' }))));
+      } else {
+        cells.sugg.append(el('span', { class: 'sugg-rule', text: rule(sg) }), el('span', { class: 'sugg-line' }, verdictChip(sg.verdict, true), el('button', {
+          type: 'button', class: 'button button-small', disabled: same ? '' : null,
+          text: same ? 'Zastosowano' : 'Zastosuj', onclick: () => applySuggestion(kpi),
+          title: `Ustaw sugerowane progi dla „${kpi.name}”`,
+        })));
+      }
     } else {
       cells.sugg.append(el('span', { class: 'muted', text: r.direction ? 'za mało danych' : 'wybierz kierunek' }));
     }
@@ -320,7 +362,8 @@
     const grid = $('#cards');
     grid.replaceChildren();
     for (const kpi of state.data.kpis) {
-      const card = el('article', { class: 'rag-card', id: 'karta-' + slug(kpi.name) });
+      const card = el('article', { class: 'rag-card', id: 'karta-' + slug(kpi.name) },
+        el('div', { class: 'rag-card-body' }), pathForm(kpi));
       grid.append(card);
       renderCard(kpi, card);
     }
@@ -330,7 +373,8 @@
     card = card || document.getElementById('karta-' + slug(kpi.name));
     const r = state.results.get(kpi.name);
     const host = el('div', { class: 'chart-host' });
-    card.replaceChildren(
+    // Formularz ścieżki jest poza przerysowywaną częścią karty, żeby pisanie nie gubiło fokusu.
+    card.querySelector('.rag-card-body').replaceChildren(
       el('header', { class: 'rag-card-head' },
         el('div', {},
           el('h3', { class: 'chart-title', text: kpi.name }),
@@ -338,7 +382,8 @@
         verdictChip(r.verdict)),
       host,
       metrics(kpi, r),
-      findingsList(r));
+      findingsList(r),
+      pathSummary(kpi, r));
     drawChart(host, kpi, r);
   }
 
@@ -350,6 +395,7 @@
       ['Zmiany statusu', `${r.changes} z ${r.pairs}`, `losowo ≈ ${pct(r.randomChangeRate)}`],
       ['Bursztyn → czerwony', r.amberEvents ? `${r.amberThenRed} z ${r.amberEvents}` : '—', 'w ciągu 2 kw.'],
       ['Czerwony po bursztynie', r.intoRed ? `${r.intoRedFromAmber} z ${r.intoRed}` : '—', 'wejść w czerwony'],
+      ['Trend', trendBadge(kpi, r), r.trend ? `${slopeText(r.trend.slope, kpi)}, p = ${r.trend.p.toFixed(3).replace('.', ',')}` : ''],
       ['Szerokość bursztynu', sigmaText(r.amberRatio), isNum(r.sigma) ? `σ ≈ ${withUnit(fmt(r.sigma, { ...kpi, decimals: Math.max(kpi.decimals, 1) }), kpi)}` : ''],
     ];
     const dl = el('dl', { class: 'metrics' });
@@ -374,7 +420,10 @@
     }
     if (r.findings.length) wrap.append(ul);
     const sg = r.suggestion;
-    if (sg) {
+    if (sg && sg.blocked) {
+      wrap.append(el('p', { class: 'sugg-note' }, el('strong', { text: 'Sugestia nie jest zalecana: ' }),
+        `${sg.blocked} (Gdyby ją zastosować: ${rule(sg)}.)`));
+    } else if (sg) {
       const better = rank(sg.verdict) > rank(r.verdict);
       const issues = sg.findings.filter((f) => f.level === 'problem' || f.level === 'uwaga').map((f) => f.title.toLowerCase());
       wrap.append(el('p', { class: 'sugg-note' },
@@ -385,6 +434,92 @@
         r.valid && !better && sg.verdict !== 'dobra' ? '. Sama zmiana wartości progów nie rozwiązuje problemu.' : '.'));
     }
     return wrap;
+  }
+
+  // ---------- ścieżka dojścia do celu ----------
+
+  function pathForm(kpi) {
+    const thr = state.thr.get(kpi.name) || {};
+    const path = thr.path || {};
+    const qText = (q) => (isNum(q) ? quarterLabel(q) : '');
+    const target = el('input', { class: 'thr-input', inputmode: 'decimal', autocomplete: 'off', value: fmtThr(path.target), placeholder: 'np. 15' });
+    const deadline = el('input', { class: 'q-input', autocomplete: 'off', value: qText(path.targetQ), placeholder: 'np. 2027-Q4' });
+    const startQ = el('input', { class: 'q-input', autocomplete: 'off', value: qText(path.startQ), placeholder: quarterLabel(Math.max(state.data.start, state.data.end - 8)) });
+    const tol = el('input', { class: 'thr-input tol-input', type: 'number', min: '0', step: '0.5', value: String(isNum(path.tolerance) ? path.tolerance : Rag.RULES.pathTolerance) });
+    const err = el('p', { class: 'row-error path-error', 'aria-live': 'polite' });
+    const apply = () => {
+      const tv = parseNumber(String(target.value).replace('−', '-')).value;
+      const dq = parseQuarter(deadline.value);
+      const sqRaw = startQ.value.trim();
+      const sq = sqRaw ? parseQuarter(sqRaw) : Math.max(state.data.start, state.data.end - 8);
+      const tl = Number(tol.value);
+      const cur = state.thr.get(kpi.name) || blankThr(kpi);
+      err.textContent = '';
+      if (!target.value.trim() && !deadline.value.trim()) {
+        delete cur.path;
+      } else if (!isNum(tv) || dq === null || sq === null) {
+        err.textContent = !isNum(tv) ? 'Podaj wartość celu.' : 'Kwartał w formacie 2027-Q4.';
+        return;
+      } else {
+        cur.path = { target: tv, targetQ: dq, startQ: sq, tolerance: Number.isFinite(tl) && tl >= 0 ? tl : Rag.RULES.pathTolerance };
+      }
+      state.thr.set(kpi.name, cur);
+      refresh(kpi);
+    };
+    for (const i of [target, deadline, startQ, tol]) i.addEventListener('change', apply);
+    const clear = el('button', { type: 'button', class: 'button button-small button-ghost', text: 'Usuń ścieżkę', onclick: () => {
+      target.value = ''; deadline.value = ''; startQ.value = ''; apply();
+    } });
+    const field = (label, input, hint) => el('label', { class: 'path-field' }, el('span', { text: label }), input, hint ? el('span', { class: 'muted', text: hint }) : null);
+    return el('details', { class: 'path-box', open: thr.path ? '' : null },
+      el('summary', { text: 'Ścieżka dojścia do celu' }),
+      el('p', { class: 'muted path-help', text: 'Liniowo od wartości w kwartale startu do celu w terminie. Kwartał jest zielony, gdy wynik jest na ścieżce lub lepszy, bursztynowy, gdy jest gorszy o mniej niż tolerancja, czerwony przy większym odchyleniu.' }),
+      el('div', { class: 'path-fields' },
+        field('Cel', target, kpi.unit || null),
+        field('Termin', deadline),
+        field('Start ścieżki', startQ),
+        field('Tolerancja', tol, '× σ szumu'),
+        clear),
+      err);
+  }
+
+  function pathSummary(kpi, r) {
+    const p = r.path;
+    if (!p) return null;
+    if (!p.valid) return el('p', { class: 'row-error', text: 'Ścieżka: ' + p.error });
+    const L = p.last;
+    const ps = PATH_STATUS[L.status];
+    const u = (v) => withUnit(fmt(v, { ...kpi, decimals: Math.max(kpi.decimals, 1) }), kpi);
+    const diff = (v) => (kpi.unit === '%' ? fmt(Math.abs(v), { ...kpi, decimals: Math.max(kpi.decimals, 1) }) + ' p.p.' : u(Math.abs(v)));
+    const pr = p.projection;
+    const lastQ = state.data.start + L.index;
+    const parts = [
+      `${quarterLabel(lastQ)}: ${u(L.value)} wobec ścieżki ${u(L.path)} — `
+        + (Math.abs(L.gap) < 0.5 * Math.pow(10, -Math.max(kpi.decimals, 1)) ? 'dokładnie na ścieżce'
+          : L.gap > 0 ? `lepiej o ${diff(L.gap)}` : `gorzej o ${diff(L.gap)}`)
+        + ` (tolerancja ${diff(p.tol)}).`,
+    ];
+    if (isNum(pr.requiredSlope)) {
+      parts.push(`Do celu ${u(p.target)} w ${quarterLabel(p.targetQ)} potrzeba ${slopeText(pr.requiredSlope, kpi)}`
+        + (isNum(pr.slope) ? `, bieżące tempo to ${slopeText(pr.slope, kpi)}.` : '.'));
+      if (isNum(pr.atTarget)) {
+        parts.push(`Przy obecnym tempie w ${quarterLabel(p.targetQ)} ok. ${u(pr.atTarget)} — `
+          + (pr.onTrack ? 'cel w zasięgu.' : 'cel nie zostanie osiągnięty w terminie'
+            + (pr.reachQ ? ` (przy tym tempie: ${quarterLabel(pr.reachQ)}).` : ', bo trend nie zmierza w stronę celu.')));
+      }
+    } else {
+      parts.push(`Termin celu (${quarterLabel(p.targetQ)}) minął: ` + (sign(r) * (L.value - p.target) >= 0 ? 'cel osiągnięty.' : 'cel nieosiągnięty.'));
+    }
+    const c = p.counts.counts;
+    parts.push(`Od ${quarterLabel(p.startQ)}: na ścieżce ${c.G}, lekko za ${c.A}, wyraźnie za ${c.R} kw.`);
+    return el('div', { class: 'path-summary' },
+      el('div', { class: 'path-head' }, el('strong', { text: 'Względem ścieżki' }),
+        el('span', { class: 'chip chip-small chip-' + ps.chip }, el('span', { class: 'chip-icon', 'aria-hidden': 'true', text: ps.icon }), el('span', { text: ps.label }))),
+      el('p', { text: parts.join(' ').replace(/\.\./g, '.') }));
+  }
+
+  function sign(r) {
+    return r.direction === 'up' ? 1 : -1;
   }
 
   function rank(v) {
@@ -411,8 +546,10 @@
     const n = values.length;
     const width = Math.max(260, host.clientWidth || 380);
     const stripH = 16;
-    const height = 220;
-    const m = { top: 10, right: 34, bottom: 26 + stripH + 6, left: 52 };
+    const hasPath = !!(r.path && r.path.valid);
+    const extra = hasPath ? stripH + 4 : 0;
+    const height = 220 + extra;
+    const m = { top: 10, right: 34, bottom: 26 + stripH + 6 + extra, left: 52 };
     const iw = width - m.left - m.right;
     const ih = height - m.top - m.bottom;
 
@@ -423,7 +560,8 @@
     // Progi daleko od danych nie mogą spłaszczyć wykresu: oś sięga najwyżej o 1 zakres danych poza nie.
     const thrVals = [];
     if (r.valid) thrVals.push(r.thresholds.green, r.thresholds.red);
-    if (r.suggestion) thrVals.push(r.suggestion.green, r.suggestion.red);
+    if (r.suggestion && !r.suggestion.blocked) thrVals.push(r.suggestion.green, r.suggestion.red);
+    if (hasPath) thrVals.push(...r.path.values.filter(isNum));
     const lim = [vLo - range, vHi + range];
     const inRange = thrVals.filter(isNum).map((v) => Math.min(Math.max(v, lim[0]), lim[1]));
     const lo0 = Math.min(vLo, ...inRange) - range * 0.08;
@@ -484,9 +622,15 @@
           (clipped ? (v > yHi ? '↑' : '↓') : '') + label));
       }
     };
-    if (r.suggestion) {
+    if (r.suggestion && !r.suggestion.blocked) {
       thrLine(r.suggestion.green, 'thr-sugg', null);
       thrLine(r.suggestion.red, 'thr-sugg', null);
+    }
+    // ścieżka dojścia do celu
+    if (hasPath) {
+      let pd = '';
+      r.path.values.forEach((pv, i) => { if (isNum(pv)) pd += (pd ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(pv).toFixed(1); });
+      plot.append(svg('path', { d: pd, class: 'path-line' }));
     }
     if (r.valid) {
       thrLine(r.thresholds.green, 'thr-line', 'Z');
@@ -527,18 +671,24 @@
       }
     }
 
-    // pasek statusów
+    // paski statusów: RAG i (opcjonalnie) względem ścieżki
     const stripY = axisY + 26;
     const cellW = Math.max(1, step - 2);
     const showLetters = cellW >= 11;
-    for (let i = 0; i < n; i++) {
-      const s = r.statuses[i];
-      const cx = x(i);
-      root.append(svg('rect', { x: cx - cellW / 2, y: stripY, width: cellW, height: stripH, rx: 2, class: 'strip ' + (s ? 'st-' + s : 'st-none') }));
-      if (s && showLetters) {
-        root.append(svg('text', { x: cx, y: stripY + stripH / 2 + 0.5, class: 'strip-letter st-text-' + s, 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, STATUS[s].letter));
+    const strip = (statuses, yy, label) => {
+      if (label) root.append(svg('text', { x: m.left - step / 2 - 6, y: yy + stripH / 2 + 0.5, class: 'tick strip-label', 'text-anchor': 'end', 'dominant-baseline': 'middle' }, label));
+      for (let i = 0; i < n; i++) {
+        const st = statuses[i];
+        if (!st && label === 'Ścieżka') continue;
+        const cx = x(i);
+        root.append(svg('rect', { x: cx - cellW / 2, y: yy, width: cellW, height: stripH, rx: 2, class: 'strip ' + (st ? 'st-' + st : 'st-none') }));
+        if (st && showLetters) {
+          root.append(svg('text', { x: cx, y: yy + stripH / 2 + 0.5, class: 'strip-letter st-text-' + st, 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, STATUS[st].letter));
+        }
       }
-    }
+    };
+    strip(r.statuses, stripY, hasPath ? 'RAG' : null);
+    if (hasPath) strip(r.path.statuses, stripY + stripH + 4, 'Ścieżka');
 
     // kwartały poza oknem analizy
     if (r.from > 0) {
@@ -546,7 +696,7 @@
     }
 
     // interakcja
-    const cross = svg('line', { y1: m.top, y2: stripY + stripH, class: 'crosshair', visibility: 'hidden' });
+    const cross = svg('line', { y1: m.top, y2: stripY + stripH + extra, class: 'crosshair', visibility: 'hidden' });
     root.append(cross);
     const hit = svg('rect', { x: m.left - step / 2, y: 0, width: iw + step, height, fill: 'transparent', tabindex: '0', class: 'hit' });
     root.append(hit);
@@ -592,7 +742,12 @@
       tipRow(withUnit(fmt(v, kpi), kpi), 'Wartość'),
       tipRow(s ? STATUS[s].name : '—', 'Status', s ? 'rag-dot rag-' + s : null),
     ];
-    if (r.suggestion && isNum(v)) {
+    if (r.path && r.path.valid && isNum(r.path.values[i])) {
+      rows.push(tipRow(withUnit(fmt(r.path.values[i], { ...kpi, decimals: Math.max(kpi.decimals, 1) }), kpi), 'Ścieżka', 'key-path'));
+      const ps = r.path.statuses[i];
+      if (ps) rows.push(tipRow(PATH_STATUS[ps].name, 'Względem ścieżki', 'rag-dot rag-' + ps));
+    }
+    if (r.suggestion && !r.suggestion.blocked && isNum(v)) {
       const ss = Rag.classify(v, r.suggestion);
       if (ss) rows.push(tipRow(STATUS[ss].name, 'Przy sugestii', 'rag-dot rag-' + ss));
     }
@@ -649,12 +804,15 @@
   }
 
   function exportThresholds() {
-    const lines = ['wskaznik;kierunek;prog_zielony;prog_czerwony'];
+    const lines = ['wskaznik;kierunek;prog_zielony;prog_czerwony;cel;termin_celu;start_sciezki;tolerancja_sigma'];
     const q = (s) => (/[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
     const num = (v) => (isNum(v) ? String(v).replace('.', ',') : '');
     for (const kpi of state.data.kpis) {
       const t = state.thr.get(kpi.name);
-      lines.push([q(kpi.name), t.direction === 'up' ? 'wyżej' : t.direction === 'down' ? 'niżej' : '', num(t.green), num(t.red)].join(';'));
+      const pth = t.path;
+      lines.push([q(kpi.name), t.direction === 'up' ? 'wyżej' : t.direction === 'down' ? 'niżej' : '', num(t.green), num(t.red),
+        pth ? num(pth.target) : '', pth ? quarterLabel(pth.targetQ) : '', pth && isNum(pth.startQ) ? quarterLabel(pth.startQ) : '',
+        pth ? num(pth.tolerance) : ''].join(';'));
     }
     download('﻿' + lines.join('\n') + '\n', 'progi-rag.csv');
   }
@@ -688,16 +846,16 @@
     $('#apply-all').addEventListener('click', () => {
       for (const kpi of state.data.kpis) {
         const r = state.results.get(kpi.name);
-        if (!r.suggestion) continue;
+        if (!r.suggestion || r.suggestion.blocked) continue;
         const { direction, green, red } = r.suggestion;
-        state.thr.set(kpi.name, { direction, green, red });
+        state.thr.set(kpi.name, { ...state.thr.get(kpi.name), direction, green, red });
         setInputs(kpi);
       }
       rerun();
     });
     $('#restore').addEventListener('click', () => {
       for (const kpi of state.data.kpis) {
-        state.thr.set(kpi.name, { ...state.original.get(kpi.name) });
+        state.thr.set(kpi.name, clone(state.original.get(kpi.name)));
         setInputs(kpi);
       }
       rerun();

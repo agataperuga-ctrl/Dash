@@ -139,15 +139,39 @@ Rotacja pracowników;%;niżej;2025-Q4;3.21
 Rotacja pracowników;%;niżej;2026-Q1;4.12
 Rotacja pracowników;%;niżej;2026-Q2;2.99
 Rotacja pracowników;%;niżej;2026-Q3;3.17
+Rezygnacja kart 15M;%;niżej;2021-Q1;43.8
+Rezygnacja kart 15M;%;niżej;2021-Q2;44.6
+Rezygnacja kart 15M;%;niżej;2021-Q3;44.1
+Rezygnacja kart 15M;%;niżej;2021-Q4;45.2
+Rezygnacja kart 15M;%;niżej;2022-Q1;44.3
+Rezygnacja kart 15M;%;niżej;2022-Q2;43.5
+Rezygnacja kart 15M;%;niżej;2022-Q3;44.9
+Rezygnacja kart 15M;%;niżej;2022-Q4;45.6
+Rezygnacja kart 15M;%;niżej;2023-Q1;44.0
+Rezygnacja kart 15M;%;niżej;2023-Q2;44.8
+Rezygnacja kart 15M;%;niżej;2023-Q3;45.3
+Rezygnacja kart 15M;%;niżej;2023-Q4;44.4
+Rezygnacja kart 15M;%;niżej;2024-Q1;45.1
+Rezygnacja kart 15M;%;niżej;2024-Q2;44.7
+Rezygnacja kart 15M;%;niżej;2024-Q3;45.0
+Rezygnacja kart 15M;%;niżej;2024-Q4;42.6
+Rezygnacja kart 15M;%;niżej;2025-Q1;40.1
+Rezygnacja kart 15M;%;niżej;2025-Q2;38.0
+Rezygnacja kart 15M;%;niżej;2025-Q3;35.6
+Rezygnacja kart 15M;%;niżej;2025-Q4;33.8
+Rezygnacja kart 15M;%;niżej;2026-Q1;32.0
+Rezygnacja kart 15M;%;niżej;2026-Q2;30.4
+Rezygnacja kart 15M;%;niżej;2026-Q3;29.0
 `;
 
 // Przykładowe progi RAG — celowo różnie skalibrowane, żeby pokazać typowe problemy.
 window.SAMPLE_RAG_CSV = `
-wskaznik;kierunek;prog_zielony;prog_czerwony
-Przychody;wyżej;150;130
-Marża EBITDA;wyżej;17.9;17.5
-Nowi klienci;wyżej;2600;2400
-Koszt pozyskania klienta (CAC);niżej;480;550
-NPS;wyżej;43;42
-Rotacja pracowników;niżej;3.0;3.2
+wskaznik;kierunek;prog_zielony;prog_czerwony;cel;termin_celu;start_sciezki
+Przychody;wyżej;150;130;;;
+Marża EBITDA;wyżej;17.9;17.5;;;
+Nowi klienci;wyżej;2600;2400;;;
+Koszt pozyskania klienta (CAC);niżej;480;550;;;
+NPS;wyżej;43;42;;;
+Rotacja pracowników;niżej;3.0;3.2;;;
+Rezygnacja kart 15M;niżej;15;25;15;2027-Q4;2024-Q3
 `;

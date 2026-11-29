@@ -75,6 +75,7 @@
               <th class="num">Próg czerwony</th>
               <th>Rozkład w oknie</th>
               <th class="num" title="Zmiany statusu między kolejnymi kwartałami">Zmiany</th>
+              <th title="Istotny (Mann–Kendall p &lt; 0,05) i większy niż 2σ szumu">Trend</th>
               <th>Ocena</th>
               <th>Sugestia</th>
             </tr>
@@ -93,6 +94,7 @@
           <li><span class="lg lg-zone rag-A"></span>Bursztynowa</li>
           <li><span class="lg lg-zone rag-R"></span>Czerwona</li>
           <li><span class="lg lg-sugg"></span>Progi sugerowane</li>
+          <li><span class="lg lg-path"></span>Ścieżka do celu</li>
           <li><span class="lg lg-anomaly"></span>Anomalia (model z dashboardu)</li>
         </ul>
       </div>
@@ -117,6 +119,11 @@
           istotnie (dokładny test Fishera, p &lt; 0,05). Statyczne progi przestają pasować do poziomu wskaźnika.</li>
         <li><strong>Sezonowość</strong>: najgorszy kwartał roku istotnie częściej wypada poza zielonym niż pozostałe
           (test Fishera, p &lt; 0,0125 z poprawką Bonferroniego, min. 3 lata danych dla każdego kwartału).</li>
+        <li><strong>Poprawa w czerwonym / pogorszenie w zielonym</strong>: kolor stoi w miejscu, a wskaźnik ma trend
+          istotny w teście Manna–Kendalla (p &lt; 0,05, na szeregu oczyszczonym z sezonowości), który w ostatnich 8 kwartałach
+          zmienił wynik o co najmniej 2σ. Zamiast „chronicznie czerwony” narzędzie podaje bieżące tempo (Theil–Sen
+          z ostatnich 8 kw.), tempo z ostatnich 4 kw. i prognozę wyjścia z czerwonego oraz wejścia w zielony. Przy takim
+          trendzie sugestie luzujące próg czerwony są blokowane: dopasowanie progów do historii goniłoby wynik.</li>
         <li><strong>Przeoczone anomalie</strong>: model z dashboardu wykrył niekorzystną anomalię, a RAG pokazał zielony.</li>
         <li><strong>Rozkład docelowy</strong>: odległość udziałów Z/B/C od docelowych ≥ 0,35 (miara całkowitej zmienności).</li>
       </ol>
@@ -127,6 +134,12 @@
         żeby historia dała rozkład docelowy. Każda strefa bursztynowa ma co najmniej 1σ szerokości. Każda sugestia przechodzi
         ten sam test, a jej ocena jest widoczna obok. Jeśli sugestia też wypada źle (trend, sezonowość),
         problemem są statyczne progi jako takie, a nie ich wartości.</p>
+      <p><strong>Ścieżka dojścia do celu</strong> (rozwiń pod wykresem wskaźnika): cel, termin i kwartał startu.
+        Ścieżka biegnie liniowo od wartości w kwartale startu do celu. Kwartał jest zielony, gdy wynik jest na ścieżce
+        lub lepszy, bursztynowy przy odchyleniu do tolerancji (domyślnie 1σ), czerwony przy większym. Pod ścieżką
+        narzędzie porównuje tempo potrzebne do osiągnięcia celu z bieżącym i szacuje wynik w terminie. Ścieżka
+        zapisuje się w pliku progów (kolumny <code>cel</code>, <code>termin_celu</code>, <code>start_sciezki</code>,
+        <code>tolerancja_sigma</code>).</p>
       <p class="muted">Jeśli próg jest celem biznesowym, a nie progiem ostrzegawczym, częsty czerwony może być zamierzony.
         Test pokazuje wtedy, jak daleko cel leży od dotychczasowych wyników. Przy ~20 kwartałach historii wnioski
         są orientacyjne, dlatego tekst każdej diagnozy podaje liczby, na których się opiera.</p>

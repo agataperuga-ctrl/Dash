@@ -10,7 +10,7 @@ Repozytorium zawiera też osobną aplikację do scalpingu — zob. [`scalping/RE
 ## Uruchomienie
 
 Otwórz `index.html` w przeglądarce. Domyślnie ładują się syntetyczne dane przykładowe
-(6 wskaźników, 2021-Q1 – 2026-Q3) z celowo wstawionymi anomaliami.
+(7 wskaźników, 2021-Q1 – 2026-Q3) z celowo wstawionymi anomaliami.
 
 ## Co pokazuje
 
@@ -58,9 +58,11 @@ Narzędzie nakłada obecne progi czerwony / bursztynowy / zielony na historię k
 czy wynikające z nich statusy niosą informację. Dane wczytuje się tak samo jak w dashboardzie; progi:
 
 - w osobnym pliku (**Wczytaj progi CSV**), wzór: `data/progi-rag-przyklad.csv`
+  (kolumny ścieżki są opcjonalne)
   ```
-  wskaznik;kierunek;prog_zielony;prog_czerwony
-  NPS;wyżej;43;42
+  wskaznik;kierunek;prog_zielony;prog_czerwony;cel;termin_celu;start_sciezki;tolerancja_sigma
+  NPS;wyżej;43;42;;;;
+  Rezygnacja kart 15M;niżej;15;25;15;2027-Q4;2024-Q3;1
   ```
 - albo w kolumnach `prog_zielony` / `prog_czerwony` pliku z danymi (jeśli zmieniały się w czasie, użyte są najnowsze),
 - albo wpisane wprost w tabeli; każda zmiana przelicza wynik od razu. **Pobierz progi CSV** zapisuje bieżący stan.
@@ -78,8 +80,13 @@ Wykrywane problemy (`js/rag.js`, stałe w `RULES`):
 | Migotanie | zmiana statusu w ≥ 35% kolejnych kwartałów (problem ≥ 50%, min. 5 zmian) i ≥ 80% tego, co dałyby statusy losowane niezależnie |
 | Progi nie nadążają za trendem | udział „poza zielonym” w pierwszych vs ostatnich 8 kwartałach okna, dokładny test Fishera p < 0,05 |
 | Status zależy od pory roku | najgorszy kwartał roku vs pozostałe, test Fishera p < 0,0125 (Bonferroni), min. 3 lata danych dla każdego kwartału |
+| Poprawa w czerwonym / pogorszenie w zielonym | kolor stoi, a wskaźnik ma trend istotny w teście Manna–Kendalla (p < 0,05, szereg oczyszczony z sezonowości), który w ostatnich 8 kw. zmienił wynik o ≥ 2σ; zastępuje „chronicznie czerwony” i podaje prognozę wyjścia z czerwonego / wejścia w zielony |
 | Przeoczone anomalie | niekorzystna anomalia z modelu dashboardu przy zielonym statusie |
 | Rozkład odbiega od docelowego | odległość całkowitej zmienności od rozkładu docelowego (domyślnie 70/20/10) ≥ 0,35 |
+
+Prognozy liczone są z **bieżącego tempa** (Theil–Sen z ostatnich 8 kwartałów), a nie z prostej przez całe okno —
+ta myliłaby się po zmianie reżimu (np. kilka lat płasko, potem poprawa). Tekst diagnozy podaje też tempo z ostatnich
+4 kwartałów, żeby było widać, czy poprawa zwalnia.
 
 σ to odporne odchylenie reszt modelu anomalii (bez kwartałów-anomalii), w jednostkach wskaźnika.
 Ocena: dowolny problem → „źle skalibrowany”, uwaga → „do przeglądu”, inaczej → „dobrze skalibrowany”.
@@ -89,6 +96,18 @@ metoda *szum* (domyślna, jak karta kontrolna: zielony do 1σ od mediany, czerwo
 *kwantyle* (progi dające rozkład docelowy). Strefa bursztynowa ma zawsze co najmniej 1σ, także po zaokrągleniu.
 Każda sugestia przechodzi ten sam test, a jej ocena jest pokazywana obok. Jeśli i ona wypada źle (np. przy trendzie
 lub sezonowości), problemem są statyczne progi jako takie, a nie ich wartości.
+
+Przy istotnym trendzie **sugestie luzujące próg czerwony są blokowane** — dopasowanie progów do historii
+goniłoby wynik (np. przy rezygnacji spadającej z 45% do 29% „metoda szumu” ustawiłaby zielony przy ~45%).
+
+### Ścieżka dojścia do celu
+
+Pod wykresem każdego wskaźnika: cel, termin i kwartał startu (domyślnie 8 kwartałów wstecz), tolerancja w σ.
+Ścieżka biegnie liniowo od wartości w kwartale startu do celu w terminie (potem stała). Kwartał jest zielony, gdy wynik
+jest na ścieżce lub lepszy, bursztynowy przy odchyleniu do tolerancji (domyślnie 1σ), czerwony przy większym.
+Narzędzie pokazuje drugi pasek statusów („Ścieżka”), tempo potrzebne do celu vs bieżące, prognozowany wynik w terminie
+i — jeśli celu nie uda się osiągnąć w terminie — kiedy zostałby osiągnięty przy obecnym tempie.
+Ścieżka zapisuje się w pliku progów w kolumnach `cel`, `termin_celu`, `start_sciezki`, `tolerancja_sigma`.
 
 Przykładowe progi są celowo różnie skalibrowane, żeby pokazać każdy typ problemu. Przy ~20 kwartałach historii
 wnioski są orientacyjne, dlatego każda diagnoza podaje liczby, na których się opiera.

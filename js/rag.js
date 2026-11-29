@@ -38,7 +38,15 @@
     seasonMinObs: 3,
     seasonAlpha: 0.05 / 4,  // Fisher: najgorszy kwartał roku vs pozostałe (Bonferroni na wybór z 4)
     lookahead: 2,
-    farSigma: 3,            // „zawsze zielony” jest problemem, gdy typowa wartość leży ≥ 3σ od progu
+    farSigma: 3,
+    trendAlpha: 0.05,       // test Manna–Kendalla na szeregu oczyszczonym z sezonowości
+    trendMinObs: 6,
+    trendCurrent: 8,        // bieżące tempo (do prognoz): ostatnie 8 kwartałów okna
+    trendRecent: 4,         // tempo z ostatnich 4 kwartałów — do oceny, czy poprawa zwalnia
+    trendMaterial: 2,       // trend liczy się, gdy zmiana w bieżącym okresie (tempo × kwartały) ≥ 2σ szumu
+    trendSlowing: 0.5,      // tempo z ostatnich 4 kw. < 50% bieżącego = „tempo wyraźnie słabnie”
+    mostlyGreen: 0.8,       // „pogorszenie w zielonym”: zielony w ≥ 80% okna
+    pathTolerance: 1,       // ścieżka: bursztyn, gdy wynik gorszy od ścieżki o mniej niż 1σ            // „zawsze zielony” jest problemem, gdy typowa wartość leży ≥ 3σ od progu
     minAmberSigma: 1,       // sugerowana strefa bursztynowa nie węższa niż 1σ szumu
     noiseAmber: 1,          // metoda „szum”: bursztyn od 1σ…
     noiseRed: 2,            // …czerwony od 2σ od mediany okna           // „bursztyn ostrzega”: czerwony w ciągu 2 kolejnych kwartałów
@@ -59,6 +67,134 @@
       if (lx <= p0 + 1e-9) p += Math.exp(lx);
     }
     return Math.min(1, p);
+  }
+
+  // Dystrybuanta rozkładu normalnego (Abramowitz–Stegun 7.1.26, błąd < 1,5e-7).
+  function normalCdf(z) {
+    const t = 1 / (1 + 0.3275911 * Math.abs(z) / Math.SQRT2);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t
+      * Math.exp(-(z * z) / 2);
+    return z >= 0 ? (1 + y) / 2 : (1 - y) / 2;
+  }
+
+  // Test Manna–Kendalla (dwustronny) z poprawką na wartości powtarzające się.
+  function mannKendall(ys) {
+    const n = ys.length;
+    let S = 0;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) S += Math.sign(ys[j] - ys[i]);
+    const ties = new Map();
+    for (const y of ys) ties.set(y, (ties.get(y) || 0) + 1);
+    let tieTerm = 0;
+    for (const c of ties.values()) if (c > 1) tieTerm += c * (c - 1) * (2 * c + 5);
+    const variance = (n * (n - 1) * (2 * n + 5) - tieTerm) / 18;
+    if (!(variance > 0)) return { S, z: 0, p: 1 };
+    const z = S > 0 ? (S - 1) / Math.sqrt(variance) : S < 0 ? (S + 1) / Math.sqrt(variance) : 0;
+    return { S, z, p: Math.min(1, 2 * (1 - normalCdf(Math.abs(z)))) };
+  }
+
+  // Prosta Theila–Sena przez punkty [x, y].
+  function theilSen(points) {
+    const slopes = [];
+    for (let i = 0; i < points.length; i++) {
+      for (let j = i + 1; j < points.length; j++) {
+        if (points[j][0] !== points[i][0]) slopes.push((points[j][1] - points[i][1]) / (points[j][0] - points[i][0]));
+      }
+    }
+    const slope = median(slopes);
+    const intercept = median(points.map(([x, y]) => y - slope * x));
+    return { slope, intercept };
+  }
+
+  /*
+   * Trend w oknie: nachylenie Theila–Sena (na kwartał) i istotność Manna–Kendalla, liczone na szeregu
+   * oczyszczonym z sezonowości (indeksy z modelu anomalii). `level` to wartość linii trendu w ostatnim kwartale.
+   */
+  function trendOf(values, idx, det, start) {
+    if (idx.length < RULES.trendMinObs) return null;
+    const seas = det.enough && det.seasonal ? det.seasonal : null;
+    const adj = (v, i) => {
+      if (!seas) return v;
+      const sf = seas[(start + i) % 4];
+      return det.model === 'mult' ? v / sf : v - sf;
+    };
+    const pts = idx.map((i) => [i, adj(values[i], i)]);
+    const { slope: windowSlope } = theilSen(pts);
+    const mk = mannKendall(pts.map((p) => p[1]));
+    // Prognozy z bieżącego tempa: prosta przez całe okno myliłaby się po zmianie reżimu (np. lata płasko, potem spadek).
+    const cur = theilSen(pts.slice(-RULES.trendCurrent));
+    const recentSlope = pts.length >= RULES.trendRecent + 2 ? theilSen(pts.slice(-RULES.trendRecent)).slope : NaN;
+    const last = idx[idx.length - 1];
+    return {
+      slope: cur.slope, windowSlope, recentSlope, p: mk.p, n: pts.length, lastIndex: last,
+      currentN: Math.min(RULES.trendCurrent, pts.length),
+      level: cur.intercept + cur.slope * last,
+      significant: mk.p < RULES.trendAlpha && Math.sign(cur.slope) === Math.sign(windowSlope),
+      seasonalAdjusted: !!seas,
+    };
+  }
+
+  // Za ile kwartałów (od ostatniego) linia trendu przekroczy wartość `to` (0 = już przekroczyła).
+  // Wywołujący pyta tylko o wartości leżące w kierunku ruchu trendu.
+  function quartersUntil(trend, to) {
+    if (!trend || !isNum(to) || !(Math.abs(trend.slope) > 0)) return null;
+    const q = (to - trend.level) / trend.slope;
+    return q <= 0 ? 0 : Math.ceil(q - 1e-9);
+  }
+
+  /*
+   * Ścieżka dojścia do celu: liniowo od wartości w kwartale startQ do `target` w kwartale targetQ
+   * (dalej stała). Kwartał jest zielony, gdy wynik jest na ścieżce lub lepszy, bursztynowy, gdy jest gorszy
+   * o mniej niż tolerance·σ, czerwony przy większym odchyleniu.
+   * path: { startQ, target, targetQ, tolerance } — kwartały jako indeksy bezwzględne (rok·4 + kw − 1).
+   */
+  function evaluatePath(values, start, path, direction, sigma, trend) {
+    if (!path) return null;
+    const { startQ, target, targetQ } = path;
+    const tolerance = isNum(path.tolerance) && path.tolerance >= 0 ? path.tolerance : RULES.pathTolerance;
+    const err = (e) => ({ valid: false, error: e });
+    if (direction !== 'up' && direction !== 'down') return err('Ścieżka wymaga kierunku wskaźnika.');
+    if (!isNum(target)) return err('Podaj wartość celu.');
+    if (!isNum(startQ) || !isNum(targetQ)) return err('Podaj kwartał startu i termin celu.');
+    if (targetQ <= startQ) return err('Termin celu musi być późniejszy niż start ścieżki.');
+    const n = values.length;
+    let s0 = startQ - start;
+    if (s0 >= n) return err('Start ścieżki jest późniejszy niż ostatnie dane.');
+    s0 = Math.max(0, s0);
+    while (s0 < n && !isNum(values[s0])) s0++;
+    if (s0 >= n) return err('Brak danych od startu ścieżki.');
+    const startValue = values[s0];
+    const q0 = start + s0;
+    const span = targetQ - q0;
+    if (span <= 0) return err('Termin celu musi być późniejszy niż pierwszy kwartał ścieżki z danymi.');
+    const sign = direction === 'up' ? 1 : -1;
+    const at = (q) => startValue + (target - startValue) * Math.min(1, Math.max(0, (q - q0) / span));
+    const tol = isNum(sigma) && sigma > 0 ? tolerance * sigma : Math.abs(startValue - target) * 0.05;
+
+    const pathValues = values.map((_, i) => (start + i >= q0 ? at(start + i) : null));
+    const statuses = values.map((v, i) => {
+      if (pathValues[i] === null || !isNum(v)) return null;
+      const gap = sign * (v - pathValues[i]);
+      return gap >= 0 ? 'G' : -gap <= tol ? 'A' : 'R';
+    });
+    const counts = countStatuses(statuses);
+    let li = n - 1;
+    while (li >= 0 && !isNum(values[li])) li--;
+    const last = { index: li, value: values[li], path: pathValues[li], gap: sign * (values[li] - pathValues[li]), status: statuses[li] };
+    const lastQ = start + li;
+    const remaining = targetQ - lastQ;
+    const projection = { requiredSlope: remaining > 0 ? (target - last.value) / remaining : NaN };
+    if (trend) {
+      projection.slope = trend.slope;
+      projection.atTarget = remaining > 0 ? trend.level + trend.slope * remaining : NaN;
+      projection.onTrack = isNum(projection.atTarget) ? sign * (projection.atTarget - target) >= -tol : null;
+      // Termin osiągnięcia celu tylko dla trendu w dobrą stronę.
+      const q = sign * trend.slope > 0 ? quartersUntil(trend, target) : null;
+      projection.reachQ = q === null ? null : lastQ + q;
+    }
+    return {
+      valid: true, startQ: q0, startValue, target, targetQ, tolerance, tol,
+      values: pathValues, statuses, counts, last, projection,
+    };
   }
 
   function isNum(v) {
@@ -217,18 +353,37 @@
       if (suggestion) {
         suggestion.fromIndex += from;
         // Sugestia przechodzi ten sam test co progi użytkownika.
-        const check = evaluate(kpi, start, suggestion, { ...o, noSuggest: true });
+        const check = evaluate(kpi, start, suggestion, { ...o, noSuggest: true, path: null });
         suggestion = { ...suggestion, verdict: check.verdict, findings: check.findings };
       }
     }
+    const trend = trendOf(values, idx, det, start);
+    if (trend) {
+      trend.favourable = direction ? (direction === 'up' ? trend.slope > 0 : trend.slope < 0) : null;
+      // Istotny statystycznie, ale znikomy wobec szumu trend nie zmienia oceny progów.
+      trend.change = Math.abs(trend.slope) * trend.currentN;
+      trend.material = isNum(sigma) && sigma > 0 ? trend.change >= RULES.trendMaterial * sigma : true;
+      trend.relevant = trend.significant && trend.material;
+    }
+    const path = o.path ? evaluatePath(values, start, o.path, direction, sigma, trend) : null;
     const base = {
-      name: kpi.name, start, direction, target, window, from,
-      n: idx.length, sigma, detection: det, suggestion,
+      name: kpi.name, unit: kpi.unit || '', start, direction, target, window, from,
+      n: idx.length, sigma, detection: det, suggestion, trend, path,
     };
 
     const error = validate(thr && { ...thr, direction });
     if (error) return { ...base, valid: false, error, statuses: values.map(() => null), findings: [], verdict: 'brak' };
     const t = { direction, green: thr.green, red: thr.red };
+
+    // Przy istotnym trendzie sugestia luzująca próg czerwony goniłaby wynik — zamiast kalibrować, przesuwałaby poprzeczkę.
+    if (suggestion && trend && trend.relevant) {
+      const loosens = direction === 'up' ? suggestion.red < t.red : suggestion.red > t.red;
+      if (loosens) {
+        suggestion = { ...suggestion, blocked: 'Wskaźnik ma istotny trend — ta sugestia poluzowałaby próg czerwony pod obecny wynik.'
+          + ' Zamiast przesuwać progi, oceniaj postęp względem ścieżki dojścia do celu.' };
+        base.suggestion = suggestion;
+      }
+    }
 
     const statuses = values.map((v) => classify(v, t)); // cała oś — do wykresu
     const seq = idx.map((i) => ({ i, s: statuses[i], v: values[i] }));
@@ -321,6 +476,9 @@
       all, changes, pairs, changeRate: pairs ? changes / pairs : NaN, randomChangeRate,
       jumps, noiseJumps, intoRed, intoRedFromAmber, redNonAnomaly, amberEvents, amberThenRed,
       amberWidth, amberRatio, typical, marginTypical, season, drift, missed,
+      etaAmber: trend && trend.favourable ? quartersUntil(trend, t.red) : null,
+      etaGreen: trend && trend.favourable ? quartersUntil(trend, t.green) : null,
+      etaWorse: trend && trend.favourable === false ? quartersUntil(trend, t.green) : null,
       distance: all.n ? distance(all.shares, target) : NaN,
     };
     const findings = diagnose(base, t, stats);
@@ -359,7 +517,22 @@
     const period = `${all.n} kwartałach od ${fromLabel}`;
     const mix = `zielony ${pc(all.shares.G)}, bursztynowy ${pc(all.shares.A)}, czerwony ${pc(all.shares.R)}`;
 
-    if (all.counts.A + all.counts.R === 0) {
+    const tr = base.trend && base.trend.relevant ? base.trend : null;
+    const chronicRed = all.counts.G + all.counts.A === 0 || all.shares.R >= RULES.chronicRed;
+    if (chronicRed && tr && tr.favourable) {
+      const lastQ = base.start + tr.lastIndex;
+      const when = (q) => (q === 0 ? 'już teraz (linia trendu)' : `za ok. ${q} kw. (${Anomalies.quarterLabel(lastQ + q)})`);
+      const etas = [];
+      if (s.etaAmber !== null) etas.push(`wyjście z czerwonego ${when(s.etaAmber)}`);
+      if (s.etaGreen !== null) etas.push(`zielony ${when(s.etaGreen)}`);
+      add('uwaga', 'poprawa-w-czerwonym', 'Poprawa w czerwonym',
+        `Czerwony w ${pc(all.shares.R)} kwartałów, ale wskaźnik istotnie się poprawia (test Manna–Kendalla ${pEq(tr.p)}).`
+        + ` Bieżące tempo: ${fmtSlope(tr.slope, base.unit)}/kw. (ostatnie ${tr.currentN} kw.).`
+        + (etas.length ? ` Jeśli się utrzyma: ${etas.join(', ')}.` : '')
+        + slowingText(tr, base.unit)
+        + ' Czerwony mówi tu prawdę o poziomie — nie luzuj progów. Pokaż kierunek (np. „czerwony ↘ poprawa”)'
+        + (base.path && base.path.valid ? ' i oceniaj postęp względem ścieżki (niżej).' : ' albo oceniaj postęp względem ścieżki dojścia do celu.'));
+    } else if (all.counts.A + all.counts.R === 0) {
       const near = isNum(s.marginTypical) && s.marginTypical < RULES.farSigma;
       if (near) {
         add('info', 'zielony-blisko', 'Zawsze zielony, ale progi blisko danych',
@@ -376,7 +549,17 @@
         `Wszystkie kwartały (${all.n}) są czerwone. Jeśli to cel biznesowy, jest nieosiągalny w obecnych warunkach; jeśli próg ostrzegawczy — jest za ostry.`);
     } else if (all.shares.R >= RULES.chronicRed) {
       add('problem', 'chronicznie-czerwony', 'Chronicznie czerwony',
-        `Czerwony w ${pc(all.shares.R)} spośród ${all.n} kwartałów od ${fromLabel}. Czerwony, który świeci stale, przestaje alarmować.`);
+        `Czerwony w ${pc(all.shares.R)} spośród ${all.n} kwartałów od ${fromLabel}. Czerwony, który świeci stale, przestaje alarmować.`
+        + (tr && tr.favourable === false ? ` Do tego wskaźnik dalej się pogarsza: ${fmtSlope(tr.slope, base.unit)}/kw. (${pEq(tr.p)}).` : ''));
+    }
+
+    if (tr && tr.favourable === false && all.shares.G >= RULES.mostlyGreen) {
+      const q = s.etaWorse;
+      add('uwaga', 'pogorszenie-w-zielonym', 'Pogorszenie w zielonym',
+        `Zielony w ${pc(all.shares.G)} kwartałów, ale wskaźnik istotnie się pogarsza: ${fmtSlope(tr.slope, base.unit)}/kw.`
+        + ` (test Manna–Kendalla ${pEq(tr.p)}).`
+        + (q === null ? '' : q === 0 ? ' Linia trendu już przekroczyła próg zielony.' : ` Przy tym tempie wyjście z zielonego za ok. ${q} kw.`)
+        + ' Status jeszcze tego nie pokazuje — warto dodać strzałkę trendu albo wcześniejszy próg ostrzegawczy.');
     }
 
     // Bursztyn: liczą się tylko przeskoki przez szum — wejście w czerwony w kwartale-anomalii to szok, który ma być czerwony.
@@ -402,7 +585,7 @@
     if (s.drift && s.drift.p < RULES.driftAlpha) {
       const worse = s.drift.diff > 0;
       add('uwaga', 'dryf', 'Progi nie nadążają za trendem',
-        `Poza zielonym: ${pc(s.drift.early)} w pierwszych ${RULES.driftWindow} kwartałach okna vs ${pc(s.drift.late)} w ostatnich ${RULES.driftWindow} (test Fishera p = ${fmtP(s.drift.p)}).`
+        `Poza zielonym: ${pc(s.drift.early)} w pierwszych ${RULES.driftWindow} kwartałach okna vs ${pc(s.drift.late)} w ostatnich ${RULES.driftWindow} (test Fishera ${pEq(s.drift.p)}).`
         + (worse ? ' Wskaźnik systematycznie odpływa od progów.' : ' Wskaźnik „wyrósł” z progów — dziś są zbyt łagodne.')
         + ' Statyczne progi przy trendzie trzeba okresowo przeliczać (zawęź okno analizy) lub wyrażać względem planu.');
     }
@@ -411,7 +594,7 @@
       const w = s.season.worst;
       add('uwaga', 'sezonowosc', 'Status zależy od pory roku',
         `W ${QN(w.quarter)} poza zielonym w ${w.offGreen} z ${w.n} lat, w pozostałych kwartałach w ${w.restOff} z ${w.restN}`
-        + ` (test Fishera p = ${fmtP(s.season.p)}).`
+        + ` (test Fishera ${pEq(s.season.p)}).`
         + ' Kolor oddaje sezonowość, nie wynik. Rozważ progi osobne dla kwartałów lub ocenę r/r.');
     }
 
@@ -422,7 +605,7 @@
         + ' — RAG pokazał wtedy zielony. Progi są zbyt odległe od typowego poziomu.');
     }
 
-    const covered = out.some((f) => ['zawsze-zielony', 'zielony-blisko', 'zawsze-czerwony', 'chronicznie-czerwony'].includes(f.code));
+    const covered = out.some((f) => ['zawsze-zielony', 'zielony-blisko', 'zawsze-czerwony', 'chronicznie-czerwony', 'poprawa-w-czerwonym'].includes(f.code));
     if (!covered && isNum(s.distance) && s.distance >= RULES.distanceWarn) {
       add('uwaga', 'rozklad', 'Rozkład odbiega od docelowego',
         `${mix} (cel ${pc(base.target.G)} / ${pc(base.target.A)} / ${pc(base.target.R)}).`);
@@ -436,8 +619,28 @@
 
   function fmtNum(v) {
     if (!isNum(v)) return '—';
-    const d = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+    const a = Math.abs(v);
+    const d = a >= 100 ? 0 : a >= 10 ? 1 : a >= 0.1 ? 2 : 3;
     return v.toLocaleString('pl-PL', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+  }
+
+  function fmtSlope(v, unit) {
+    const u = unit === '%' ? ' p.p.' : unit ? ' ' + unit : '';
+    return (v > 0 ? '+' : v < 0 ? '−' : '') + fmtNum(Math.abs(v)) + u;
+  }
+
+  function pEq(p) {
+    return p < 0.001 ? 'p < 0,001' : 'p = ' + fmtP(p);
+  }
+
+  function slowingText(tr, unit) {
+    if (!isNum(tr.recentSlope)) return '';
+    const r = `${fmtSlope(tr.recentSlope, unit)}/kw.`;
+    if (Math.sign(tr.recentSlope) !== Math.sign(tr.slope)) return ` Uwaga: w ostatnich ${RULES.trendRecent} kw. kierunek się odwrócił (${r}).`;
+    if (Math.abs(tr.recentSlope) < RULES.trendSlowing * Math.abs(tr.slope)) {
+      return ` Tempo wyraźnie słabnie (ostatnie ${RULES.trendRecent} kw.: ${r}), więc prognoza jest optymistyczna.`;
+    }
+    return ` Ostatnie ${RULES.trendRecent} kw.: ${r}`;
   }
 
   function fmtP(p) {
@@ -449,8 +652,8 @@
   }
 
   /*
-   * Plik progów: wskaznik;kierunek;prog_zielony;prog_czerwony
-   * Zwraca { map: Map(nazwa -> {direction, green, red}), errors }.
+   * Plik progów: wskaznik;kierunek;prog_zielony;prog_czerwony[;cel;termin_celu;start_sciezki;tolerancja_sigma]
+   * Zwraca { map: Map(nazwa -> {direction, green, red, path?}), errors }.
    */
   function parseThresholdsCsv(text, KpiData) {
     text = String(text).replace(/^﻿/, '').trim();
@@ -468,6 +671,10 @@
       dir: find(['kierunek', 'direction', 'cel']),
       green: find(['prog_zielony', 'prog zielony', 'zielony', 'green']),
       red: find(['prog_czerwony', 'prog czerwony', 'czerwony', 'red']),
+      target: find(['cel', 'cel_wartosc', 'target']),
+      deadline: find(['termin_celu', 'termin celu', 'termin', 'deadline']),
+      pathStart: find(['start_sciezki', 'start sciezki', 'start']),
+      tolerance: find(['tolerancja_sigma', 'tolerancja', 'tolerance']),
     };
     if (c.name < 0 || c.green < 0 || c.red < 0) {
       return { map, errors: ['Plik progów wymaga kolumn: wskaznik, prog_zielony, prog_czerwony.'] };
@@ -479,13 +686,26 @@
       if (!name) return;
       if (!isNum(green) || !isNum(red)) { errors.push(`Wiersz ${i + 2}: nieprawidłowe progi dla „${name}”.`); return; }
       const direction = (c.dir >= 0 && KpiData.parseDirection(r[c.dir])) || inferDirection(green, red);
-      map.set(name, { direction, green, red });
+      const entry = { direction, green, red };
+      const target = c.target >= 0 ? KpiData.parseNumber(r[c.target] || '').value : NaN;
+      const targetQ = c.deadline >= 0 ? Anomalies.parseQuarter(r[c.deadline] || '') : null;
+      if (isNum(target) || targetQ !== null) {
+        if (!isNum(target) || targetQ === null) {
+          errors.push(`Wiersz ${i + 2}: ścieżka „${name}” wymaga celu i terminu (np. 2027-Q4) — pominięto ścieżkę.`);
+        } else {
+          const startQ = c.pathStart >= 0 ? Anomalies.parseQuarter(r[c.pathStart] || '') : null;
+          const tol = c.tolerance >= 0 ? KpiData.parseNumber(r[c.tolerance] || '').value : NaN;
+          entry.path = { target, targetQ, startQ, tolerance: isNum(tol) ? tol : RULES.pathTolerance };
+        }
+      }
+      map.set(name, entry);
     });
     return { map, errors };
   }
 
   return {
     classify, validate, inferDirection, quantile, suggest, evaluate, parseThresholdsCsv,
-    countStatuses, fisherExact, DEFAULT_TARGET, RULES, MIN_POINTS,
+    countStatuses, fisherExact, mannKendall, theilSen, trendOf, quartersUntil, evaluatePath,
+    DEFAULT_TARGET, RULES, MIN_POINTS,
   };
 });
