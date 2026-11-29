@@ -18,6 +18,11 @@
     value: ['wartosc', 'value'],
     green: ['prog_zielony', 'prog zielony', 'zielony', 'green'],
     red: ['prog_czerwony', 'prog czerwony', 'czerwony', 'red'],
+    num: ['licznik', 'numerator'],
+    den: ['mianownik', 'denominator', 'baza'],
+    denUnit: ['jednostka_mianownika', 'jednostka mianownika'],
+    valNum: ['licznik_wartosc', 'licznik wartosc'],
+    valDen: ['mianownik_wartosc', 'mianownik wartosc'],
   };
 
   function normalizeHeader(h) {
@@ -82,7 +87,9 @@
     for (const [key, aliases] of Object.entries(COLUMN_ALIASES)) {
       col[key] = header.findIndex((h) => aliases.includes(h));
     }
-    const missing = ['name', 'quarter', 'value'].filter((k) => col[k] < 0);
+    // wartosc nie jest wymagana, gdy są licznik i mianownik — procent liczony jest z nich
+    const hasCounts = col.num >= 0 && col.den >= 0;
+    const missing = ['name', 'quarter', 'value'].filter((k) => col[k] < 0 && !(k === 'value' && hasCounts));
     if (missing.length) {
       return {
         kpis: [], start: null, end: null,
@@ -95,14 +102,28 @@
       const line = i + 2;
       const name = (r[col.name] || '').trim();
       const q = Anomalies.parseQuarter(r[col.quarter] || '');
-      const num = parseNumber(r[col.value] || '');
+      const cnt = (c) => (c >= 0 ? parseNumber(r[c] || '').value : NaN);
+      const kNum = cnt(col.num);
+      const kDen = cnt(col.den);
+      const isRate = Number.isFinite(kNum) && Number.isFinite(kDen);
+      let num = parseNumber(col.value >= 0 ? r[col.value] || '' : '');
       if (!name) { errors.push(`Wiersz ${line}: brak nazwy wskaźnika.`); return; }
       if (q === null) { errors.push(`Wiersz ${line}: nierozpoznany kwartał „${r[col.quarter]}”.`); return; }
-      if (!Number.isFinite(num.value)) { errors.push(`Wiersz ${line}: nieprawidłowa wartość „${r[col.value]}”.`); return; }
+      if (isRate) {
+        if (!(kDen > 0) || kNum < 0 || kNum > kDen) { errors.push(`Wiersz ${line}: licznik musi być w zakresie 0 – mianownik, a mianownik > 0.`); return; }
+        // procent z licznika i mianownika (kolumna wartosc, jeśli jest, jest ignorowana)
+        num = { value: (100 * kNum) / kDen, decimals: 1 };
+      }
+      if (!Number.isFinite(num.value)) { errors.push(`Wiersz ${line}: nieprawidłowa wartość „${col.value >= 0 ? r[col.value] : ''}”.`); return; }
       if (!byName.has(name)) {
-        byName.set(name, { name, unit: '', direction: null, decimals: 0, obs: new Map(), thr: new Map() });
+        byName.set(name, { name, unit: '', direction: null, decimals: 0, obs: new Map(), thr: new Map(), counts: new Map(), denUnit: '' });
       }
       const k = byName.get(name);
+      if (isRate) {
+        k.counts.set(q, { num: kNum, den: kDen, valNum: cnt(col.valNum), valDen: cnt(col.valDen) });
+        if (!k.unit) k.unit = '%';
+        if (col.denUnit >= 0 && r[col.denUnit] && !k.denUnit) k.denUnit = r[col.denUnit].trim();
+      }
       if (col.unit >= 0 && r[col.unit] && !k.unit) k.unit = r[col.unit].trim();
       if (col.direction >= 0 && !k.direction) k.direction = parseDirection(r[col.direction]);
       k.decimals = Math.min(2, Math.max(k.decimals, num.decimals));
@@ -122,6 +143,13 @@
       const values = [];
       for (let q = start; q <= end; q++) values.push(k.obs.has(q) ? k.obs.get(q) : null);
       const out = { name: k.name, unit: k.unit, direction: k.direction, decimals: k.decimals, values };
+      if (k.counts.size) {
+        // wskaźnik licznik / mianownik: liczby na osi kwartałów (null = brak)
+        const at = (q, f) => (k.counts.has(q) && Number.isFinite(k.counts.get(q)[f]) ? k.counts.get(q)[f] : null);
+        out.counts = { num: [], den: [], valNum: [], valDen: [], denUnit: k.denUnit || 'obserwacji' };
+        for (let q = start; q <= end; q++) for (const f of ['num', 'den', 'valNum', 'valDen']) out.counts[f].push(at(q, f));
+        out.counts.hasValue = out.counts.valNum.some((v, i) => v !== null && out.counts.valDen[i] > 0);
+      }
       if (k.thr.size) {
         const latest = k.thr.get(Math.max(...k.thr.keys()));
         const sig = (t) => t.green + '|' + t.red;

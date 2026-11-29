@@ -211,6 +211,16 @@ details.card[open] > summary { margin-bottom: 12px; }
 .method ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--ink-2); }
 .method code { font-size: 12px; }
 
+/* licznik / mianownik */
+.tile-counts { display: grid; gap: 3px; }
+.tile-base, .tile-decomp { margin: 0; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tile-base strong { color: var(--ink); }
+.tile-chip { margin-left: 4px; vertical-align: 1px; }
+.ci-bar { stroke: var(--series); stroke-width: 1.5; stroke-opacity: 0.45; }
+.base-bar { fill: var(--axis); }
+.base-bar.is-selected { fill: var(--muted); }
+.cell-counts { font-size: 11px; }
+
 @media (max-width: 600px) {
   .tile-value { font-size: 24px; }
   h1 { font-size: 20px; }

@@ -133,7 +133,8 @@
         </ul>
       </div>
       <p class="muted hint">Kwartały poza oknem analizy są wyszarzone. Paski pod wykresem: RAG — status w każdym kwartale (Z / B / C);
-        „Po regule” — kolor z wybraną regułą zmiany; „Wtedy” — kolor według progów obowiązujących w danym kwartale;
+        „Po regule” — kolor z wybraną regułą zmiany; „Wtedy” — kolor według progów obowiązujących w danym kwartale; „Z bazą” — kolor z uwzględnieniem liczby obserwacji
+        (wskaźniki licznik / mianownik: gorszy kolor tylko przy pewnym przekroczeniu progu);
         „Ścieżka” — wynik względem ścieżki do celu.</p>
       <div id="cards" class="rag-cards"></div>
     </section>
@@ -196,6 +197,7 @@
 
   <script src="js/anomalies.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/rates.js"></script>
   <script src="js/rag.js"></script>
   <script src="js/glossary.js"></script>
   <script src="js/sample-data.js"></script>

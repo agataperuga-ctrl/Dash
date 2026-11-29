@@ -10,7 +10,7 @@ Repozytorium zawiera też osobną aplikację do scalpingu — zob. [`scalping/RE
 ## Uruchomienie
 
 Otwórz `index.html` w przeglądarce. Domyślnie ładują się syntetyczne dane przykładowe
-(7 wskaźników, 2021-Q1 – 2026-Q3) z celowo wstawionymi anomaliami.
+(8 wskaźników, 2021-Q1 – 2026-Q3) z celowo wstawionymi anomaliami.
 
 ## Co pokazuje
 
@@ -51,6 +51,26 @@ Dla każdego wskaźnika osobno (`js/anomalies.js`):
    Anomalia przy |z| ≥ 3,5 (standardowa czułość), „do obserwacji” przy |z| ≥ 2,5.
 
 Wymagane minimum to 8 kwartałów na wskaźnik.
+
+### Wskaźniki licznik / mianownik (np. transakcje poza rynkiem docelowym / wszystkie transakcje)
+
+Zamiast (albo obok) kolumny `wartosc` podaj liczby — procent policzy się sam:
+```
+wskaznik;kierunek;kwartal;licznik;mianownik;jednostka_mianownika;licznik_wartosc;mianownik_wartosc
+Sprzedaż poza rynkiem docelowym;niżej;2026-Q3;52;1240;transakcji;1,08;65,7
+```
+- **kafelek**: „52 z 1240 transakcji”, przedział ufności 95% (Wilsona), rozkład zmiany kw/kw na część z licznika
+  i z bazy (wartość Shapleya — części sumują się do całej zmiany), oznaczenie dużej zmiany bazy (≥ 25%)
+  i informacja, czy zmiana jest istotna (test dwóch odsetków), opcjonalnie udział wartościowy,
+- **wykres**: przedziały ufności przy punktach i panel z liczbą obserwacji pod osią czasu,
+- **anomalie**: odchylenie mieszczące się w błędzie z bazy (|z| < 1,96) obniża ocenę o poziom i jest oznaczone,
+- **tabela danych**: odsetek z liczbami (licznik/mianownik),
+- **kalibracja RAG**: pasek „Z bazą” (gorszy kolor tylko przy pewnym przekroczeniu progu), błąd z bazy, potrzebna
+  baza (minimum p(1−p)/w², zalecana ×4, ocena na najmniejszym z ostatnich 4 kwartałów) i diagnozy „Za mała baza” /
+  „Kolor w granicach błędu z bazy”.
+
+Łącząc okresy lub segmenty, sumuj liczniki i mianowniki, a potem dziel — nie uśredniaj procentów.
+Dla udziału wartościowego nie liczymy przedziału ufności (zależy od kilku największych transakcji).
 
 ## Kalibracja progów RAG (`rag.html`)
 

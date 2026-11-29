@@ -412,6 +412,7 @@
         if (r.amberRun && r.amberRun.open && r.amberRun.len >= 2) notes.push(`bursztyn od ${r.amberRun.len} kw.`);
         if (r.seasonalThresholds) notes.push('progi sezonowe');
         if (r.history && r.history.statuses[i] !== raw) notes.push(`wg progów z tamtego czasu: ${STATUS[r.history.statuses[i]].name}`);
+        if (r.rate && r.rate.uncertain[i]) notes.push(`w granicach błędu z bazy (z bazą: ${STATUS[r.rate.aware[i]].name})`);
         let anomaly = el('span', { class: 'muted', text: '—' });
         if (p && (p.severity === 'anomalia' || p.severity === 'obserwacja')) {
           const bad = isNum(p.expected) && (r.direction === 'up' ? p.value < p.expected : p.value > p.expected);
@@ -437,6 +438,7 @@
       tbody.append(el('tr', {},
         el('th', { scope: 'row' }, kpi.name),
         el('td', { class: 'num', 'data-label': 'Wynik' }, withUnit(fmt(kpi.values[i], kpi), kpi),
+          kpi.counts && kpi.counts.den[i] > 0 ? el('span', { class: 'muted note', text: ` ${kpi.counts.num[i].toLocaleString('pl-PL')} z ${kpi.counts.den[i].toLocaleString('pl-PL')}` }) : null,
           i < kpi.values.length - 1 ? el('span', { class: 'muted note', text: ` (${quarterLabel(state.data.start + i)})` }) : null),
         ...cells));
     }
@@ -512,7 +514,15 @@
       ['Szerokość bursztynu', sigmaText(r.amberRatio), isNum(r.sigma) ? `σ ≈ ${withUnit(fmt(r.sigma, { ...kpi, decimals: Math.max(kpi.decimals, 1) }), kpi)}` : ''],
     ];
     const dl = el('dl', { class: 'metrics' });
-    const TERM = { 'Rozkład Z / B / C': 'rozklad-docelowy', 'Zmiany statusu': 'migotanie', 'Bursztyn → czerwony': 'strefa-bursztynowa',
+    if (r.rate) {
+      const b = r.rate;
+      items.push(
+        ['Baza (ost. 4 kw.)', `${b.recentMin.toLocaleString('pl-PL')}–${b.recentMax.toLocaleString('pl-PL')}`, b.denUnit],
+        ['Błąd z bazy (1σ)', `±${b.seMin.toLocaleString('pl-PL', { maximumFractionDigits: 2 })} p.p.`, 'w najmniejszym kwartale'],
+        ['Potrzebna baza', isNum(b.nMin) ? `${b.nMin.toLocaleString('pl-PL')} / ${b.nRec.toLocaleString('pl-PL')}` : '—', 'minimum / zalecana'],
+      );
+    }
+    const TERM = { 'Baza (ost. 4 kw.)': 'baza', 'Błąd z bazy (1σ)': 'blad-z-bazy', 'Potrzebna baza': 'minimalna-proba', 'Rozkład Z / B / C': 'rozklad-docelowy', 'Zmiany statusu': 'migotanie', 'Bursztyn → czerwony': 'strefa-bursztynowa',
       'Trend': 'trend', 'Szerokość bursztynu': 'strefa-bursztynowa' };
     for (const [label, value, note] of items) {
       dl.append(el('div', {},
@@ -694,6 +704,7 @@
     // paski statusów: RAG, po regule zmiany koloru, według progów z tamtego czasu, względem ścieżki
     const strips = [{ label: 'RAG', statuses: r.statuses }];
     if (r.ruled) strips.push({ label: 'Po regule', statuses: r.ruled.statuses });
+    if (r.rate) strips.push({ label: 'Z bazą', statuses: r.rate.aware });
     if (r.history) strips.push({ label: 'Wtedy', statuses: r.history.statuses });
     if (hasPath) strips.push({ label: 'Ścieżka', statuses: r.path.statuses, sparse: true });
     const extra = (strips.length - 1) * (stripH + 4);
@@ -914,6 +925,11 @@
       tipRow(s ? STATUS[s].name : '—', 'Status', s ? 'rag-dot rag-' + s : null),
     ];
     if (r.valid && (r.seasonalThresholds || r.history)) rows.push(tipRow(ruleRounded(r.thresholdsByIndex[i], kpi), 'Progi (obecne)'));
+    if (kpi.counts && kpi.counts.den[i] > 0) {
+      rows.push(tipRow(`${kpi.counts.num[i].toLocaleString('pl-PL')} z ${kpi.counts.den[i].toLocaleString('pl-PL')}`, kpi.counts.denUnit));
+      if (r.rate && isNum(r.rate.lo[i])) rows.push(tipRow(`${fmt(r.rate.lo[i], { decimals: 1 })} – ${fmt(r.rate.hi[i], { decimals: 1 })}%`, 'Przedział 95%'));
+      if (r.rate && r.rate.aware[i] && r.rate.aware[i] !== s) rows.push(tipRow(STATUS[r.rate.aware[i]].name, 'Z bazą', 'rag-dot rag-' + r.rate.aware[i]));
+    }
     if (r.ruled && r.ruled.statuses[i] && r.ruled.statuses[i] !== s) rows.push(tipRow(STATUS[r.ruled.statuses[i]].name, 'Po regule', 'rag-dot rag-' + r.ruled.statuses[i]));
     if (r.history && r.history.statuses[i]) {
       rows.push(tipRow(ruleRounded(r.history.thresholdsByIndex[i], kpi), 'Progi wtedy'));

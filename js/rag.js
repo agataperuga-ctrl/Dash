@@ -12,9 +12,9 @@
  * ani od trendu i wychwytują niekorzystne anomalie. Proponuje też progi z kwantyli historii.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./anomalies.js'));
-  else root.Rag = factory(root.Anomalies);
-})(typeof self !== 'undefined' ? self : this, function (Anomalies) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./anomalies.js'), require('./rates.js'));
+  else root.Rag = factory(root.Anomalies, root.Rates);
+})(typeof self !== 'undefined' ? self : this, function (Anomalies, Rates) {
   'use strict';
 
   const { detect, median } = Anomalies;
@@ -425,6 +425,8 @@
 
     // Model anomalii liczony na całej historii (więcej danych = stabilniejsza sezonowość i σ).
     const det = detect(values, start, { sensitivity: 'standardowa' });
+    // wskaźnik licznik/mianownik: anomalie w granicach błędu z bazy obniżone o poziom
+    if (kpi.counts && Rates) Rates.adjustDetection(det, kpi.counts);
     const sigma = noiseSigma(det, from);
 
     const seasonalOn = !!(thr && thr.seasonal && det.enough && det.seasonal);
@@ -607,7 +609,42 @@
       history = { statuses: hst, thresholdsByIndex: values.map((_, i) => hAt(i)), differ, artefacts, entries: thr.history };
     }
 
+    // Wskaźnik licznik/mianownik: kolor z uwzględnieniem bazy i potrzebna baza.
+    let rate = null;
+    if (kpi.counts && Rates) {
+      const C = kpi.counts;
+      const lo = [];
+      const hi = [];
+      const aware = values.map((v, i) => {
+        const n = C.den[i];
+        if (!(n > 0) || C.num[i] === null) { lo.push(NaN); hi.push(NaN); return null; }
+        const [l, h] = Rates.wilson(C.num[i], n);
+        lo.push(l);
+        hi.push(h);
+        return Rates.classifyWithBase(l, h, thrAt(i), classify);
+      });
+      const RANKS = { G: 0, A: 1, R: 2 };
+      const uncertain = values.map((_, i) => !!(aware[i] && statuses[i] && RANKS[statuses[i]] > RANKS[aware[i]]));
+      const ns = idx.map((i) => C.den[i]).filter((n) => n > 0);
+      const recentN = Math.round(median(ns.slice(-4)));
+      const recentMin = Math.min(...ns.slice(-4)); // najmniejsza baza w ostatnich 4 kw. (np. sezonowo słaby Q1)
+      const pTyp = typical;
+      const width = Math.abs(t.green - t.red);
+      rate = {
+        lo, hi, aware, uncertain, recentN, recentMin, medianN: Math.round(median(ns)),
+        seMin: Rates.se(typical, recentMin),
+        recentMax: Math.max(...ns.slice(-4)),
+        minN: Math.min(...ns), maxN: Math.max(...ns),
+        seTypical: Rates.se(pTyp, recentN),
+        nMin: Rates.requiredBase(pTyp, width, 1),
+        nRec: Rates.requiredBase(pTyp, width, 2),
+        uncertainIdx: seq.filter((x) => uncertain[x.i]).map((x) => x.i),
+        denUnit: C.denUnit,
+      };
+    }
+
     const stats = {
+      rate,
       amberRun, ruled, history, thresholdsByIndex, seasonalThresholds: seasonalOn,
       all, changes, pairs, changeRate: pairs ? changes / pairs : NaN, randomChangeRate,
       jumps, noiseJumps, intoRed, intoRedFromAmber, redNonAnomaly, amberEvents, amberThenRed,
@@ -739,6 +776,25 @@
         `${s.missed.length === 1 ? 'Niekorzystna anomalia' : `Niekorzystne anomalie (${s.missed.length})`} w `
         + s.missed.map((i) => Anomalies.quarterLabel(base.start + i)).join(', ')
         + ' — RAG pokazał wtedy zielony. Progi są zbyt odległe od typowego poziomu.');
+    }
+
+    if (s.rate) {
+      const b = s.rate;
+      const u = b.denUnit || 'obserwacji';
+      if (isNum(b.nMin) && b.recentMin < b.nRec) {
+        add(b.recentMin < b.nMin ? 'problem' : 'uwaga', 'mala-baza', b.recentMin < b.nMin ? 'Za mała baza' : 'Baza na granicy',
+          `W ostatnich 4 kw. baza od ${b.recentMin} do ${b.recentMax} ${u};`
+          + ` w najmniejszym kwartale błąd z bazy to ±${fmtNum(b.seMin)} p.p. (1σ) przy strefie bursztynowej ${fmtNum(Math.abs(t.green - t.red))} p.p.`
+          + ` Minimum: ${b.nMin} ${u}/kw., zalecane: ${b.nRec}.`
+          + (b.recentMin < b.nMin ? ' Kolor w małych kwartałach zależy w dużej mierze od losowości — oceniaj je łącznie z sąsiednim kwartałem lub z uwzględnieniem bazy.'
+            : ' W małych kwartałach kolor jest mniej pewny — patrz pasek „Z bazą”.'));
+      }
+      if (b.uncertainIdx.length) {
+        add(b.uncertainIdx.length / all.n >= 0.2 ? 'uwaga' : 'info', 'kolor-z-proby', 'Kolor w granicach błędu z bazy',
+          b.uncertainIdx.map((i) => Anomalies.quarterLabel(base.start + i)).join(', ')
+          + `: sam odsetek dawał gorszy kolor, ale przy tej liczbie ${u} mieści się w błędzie z bazy (przedział 95%).`
+          + ` Baza waha się od ${b.minN} do ${b.maxN} ${u} — porównuj kolory z uwzględnieniem bazy (pasek „Z bazą”).`);
+      }
     }
 
     if (s.amberRun.len >= RULES.longAmber) {

@@ -113,7 +113,19 @@
 
   function analyse() {
     const { data } = state;
-    state.results = data.kpis.map((kpi) => ({ kpi, ...detect(kpi.values, data.start, { sensitivity: state.sensitivity }) }));
+    state.results = data.kpis.map((kpi) => {
+      const det = detect(kpi.values, data.start, { sensitivity: state.sensitivity });
+      // licznik / mianownik: anomalie mieszczące się w błędzie z bazy obniżone o poziom; przedziały Wilsona
+      if (kpi.counts && window.Rates) {
+        window.Rates.adjustDetection(det, kpi.counts);
+        det.points.forEach((p, i) => {
+          const n = kpi.counts.den[i];
+          const k = kpi.counts.num[i];
+          if (n > 0 && k !== null) [p.ciLo, p.ciHi] = window.Rates.wilson(k, n);
+        });
+      }
+      return { kpi, ...det };
+    });
   }
 
   function pointAt(result, q) {
@@ -180,6 +192,42 @@
       el('span', { class: 'delta-value tone-' + t, text: arrow + ch.text }));
   }
 
+  // ---------- licznik / mianownik ----------
+
+  const int = (v) => (Number.isFinite(v) ? Math.round(v).toLocaleString('pl-PL') : '—');
+  const pp = (v, d = 1) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('pl-PL', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  // Liczby pod procentem: „52 z 1 240 transakcji”, przedział 95%, zmiana bazy i rozkład zmiany kw/kw.
+  function baseInfo(r, q) {
+    const C = r.kpi.counts;
+    if (!C) return null;
+    const i = q - state.data.start;
+    const k = C.num[i];
+    const n = C.den[i];
+    if (!(n > 0) || k === null) return null;
+    const p = r.points[i];
+    const lines = [el('p', { class: 'tile-base' },
+      el('strong', { text: `${int(k)} z ${int(n)}` }), ` ${C.denUnit}`,
+      Number.isFinite(p.ciLo) ? el('span', { class: 'muted', text: ` · 95%: ${fmt(p.ciLo, { decimals: 1 })}–${fmt(p.ciHi, { decimals: 1 })}%` }) : null)];
+    const j = i - 1;
+    if (j >= 0 && C.den[j] > 0 && C.num[j] !== null) {
+      const d = window.Rates.decompose(C.num[j], C.den[j], k, n);
+      const big = Math.abs(d.denChange) >= 0.25;
+      const sig = d.test.p < 0.05;
+      lines.push(el('p', { class: 'tile-decomp' },
+        `kw/kw ${pp(d.total)} p.p.: z licznika ${pp(d.fromNum)}, z bazy ${pp(d.fromDen)} `,
+        el('span', { class: 'muted', text: `(${C.denUnit} ${pp(d.denChange * 100, 0)}%, licznik ${Number.isFinite(d.numChange) ? pp(d.numChange * 100, 0) + '%' : '—'})` }),
+        big ? el('span', { class: 'chip chip-obserwacja chip-small tile-chip' },
+          el('span', { class: 'chip-icon', 'aria-hidden': 'true', text: '?' }), el('span', { text: `baza ${pp(d.denChange * 100, 0)}%` })) : null,
+        el('span', { class: 'muted', text: sig ? ' · zmiana istotna' : ' · zmiana w granicach błędu z bazy' })));
+    }
+    if (C.hasValue && C.valDen[i] > 0 && C.valNum[i] !== null) {
+      lines.push(el('p', { class: 'tile-base muted' },
+        `wartościowo ${fmt((100 * C.valNum[i]) / C.valDen[i], { decimals: 1 })}% (${C.valNum[i].toLocaleString('pl-PL')} z ${C.valDen[i].toLocaleString('pl-PL')})`));
+    }
+    return el('div', { class: 'tile-counts' }, ...lines);
+  }
+
   function renderTiles() {
     const grid = $('#tiles');
     grid.replaceChildren();
@@ -199,9 +247,10 @@
         el('div', { class: 'deltas' },
           delta('kw/kw', change(r, p.value, prev), kpi),
           delta('r/r', change(r, p.value, yoy), kpi)),
+        baseInfo(r, q),
         el('p', { class: 'tile-expected' },
           Number.isFinite(p.expected)
-            ? `Oczekiwano ${withUnit(fmt(p.expected, kpi), kpi)} · odchylenie ${dev.text}`
+            ? `Oczekiwano ${withUnit(fmt(p.expected, kpi), kpi)} · odchylenie ${dev.text}` + (p.withinSampling ? ' (w granicach błędu z bazy)' : '')
             : r.enough ? 'Brak oceny dla tego kwartału' : 'Za mało danych do wykrywania anomalii (min. 8 kwartałów)'));
       grid.append(tile);
     }
@@ -248,7 +297,7 @@
       el('td', { class: 'num', text: withUnit(fmt(p.expected, kpi), kpi) }),
       el('td', { class: 'num tone-' + t, text: dev.text }),
       el('td', { class: 'num', text: p.z.toLocaleString('pl-PL', { maximumFractionDigits: 1, minimumFractionDigits: 1 }).replace('-', '−') }),
-      el('td', { class: 'tone-' + t, text: assessment }));
+      el('td', { class: 'tone-' + t, text: assessment + (p.withinSampling ? ' · w granicach błędu z bazy' : '') }));
       tbody.append(tr);
     }
   }
@@ -313,7 +362,8 @@
       const card = el('figure', { class: 'chart-card' },
         el('figcaption', {},
           el('span', { class: 'chart-title', text: r.kpi.name }),
-          el('span', { class: 'muted', text: [r.kpi.unit, r.kpi.direction === 'up' ? 'więcej = lepiej' : r.kpi.direction === 'down' ? 'mniej = lepiej' : ''].filter(Boolean).join(' · ') })));
+          el('span', { class: 'muted', text: [r.kpi.unit, r.kpi.direction === 'up' ? 'więcej = lepiej' : r.kpi.direction === 'down' ? 'mniej = lepiej' : '',
+            r.kpi.counts ? `słupki: liczba ${r.kpi.counts.denUnit}` : ''].filter(Boolean).join(' · ') })));
       const host = el('div', { class: 'chart-host' });
       card.append(host);
       grid.append(card);
@@ -324,10 +374,12 @@
   function drawChart(host, r) {
     const { kpi, points } = r;
     const width = Math.max(260, host.clientWidth);
-    const height = 200;
+    const C = kpi.counts;
+    const baseH = C ? 52 : 0; // panel liczby obserwacji pod osią czasu (osobna oś, bez drugiej osi Y na wykresie)
+    const height = 200 + baseH;
     const m = { top: 12, right: 12, bottom: 26, left: 52 };
     const iw = width - m.left - m.right;
-    const ih = height - m.top - m.bottom;
+    const ih = 200 - m.top - m.bottom;
     const n = points.length;
 
     const all = points.flatMap((p) => [p.value, p.lower, p.upper]).filter(Number.isFinite);
@@ -384,6 +436,13 @@
     for (const d of bandPaths(xs, points.map((p) => y(p.lower)), points.map((p) => y(p.upper)))) {
       plot.append(svg('path', { d, class: 'band' }));
     }
+    // przedziały ufności z bazy (licznik / mianownik)
+    if (C) {
+      points.forEach((p, i) => {
+        if (!Number.isFinite(p.ciLo)) return;
+        plot.append(svg('line', { x1: xs[i], x2: xs[i], y1: y(p.ciLo), y2: y(p.ciHi), class: 'ci-bar' }));
+      });
+    }
     plot.append(svg('path', { d: pathFrom(points.map((p, i) => (Number.isFinite(p.expected) ? [xs[i], y(p.expected)] : null))), class: 'expected' }));
     plot.append(svg('path', { d: pathFrom(points.map((p, i) => (Number.isFinite(p.value) ? [xs[i], y(p.value)] : null))), class: 'value' }));
 
@@ -401,8 +460,25 @@
       }
     });
 
+    // panel bazy: słupki liczby obserwacji (mianownika)
+    if (C) {
+      const top = 200 + 6;
+      const ph = baseH - 14;
+      const maxN = Math.max(...C.den.filter((v) => v > 0));
+      const bw = Math.max(2, Math.min(14, step * 0.6));
+      const lbl = svg('text', { x: m.left - 8, y: top + 4, class: 'tick', 'text-anchor': 'end', 'dominant-baseline': 'hanging' });
+      lbl.textContent = int(maxN);
+      root.append(lbl);
+      root.append(svg('line', { x1: m.left, x2: m.left + iw, y1: top + ph, y2: top + ph, class: 'axis' }));
+      C.den.forEach((v, i) => {
+        if (!(v > 0)) return;
+        const h = (v / maxN) * ph;
+        root.append(svg('rect', { x: xs[i] - bw / 2, y: top + ph - h, width: bw, height: h, rx: 2, class: 'base-bar' + (i === sel ? ' is-selected' : '') }));
+      });
+    }
+
     // warstwa interakcji: celownik + tooltip, kliknięcie wybiera kwartał
-    const cross = svg('line', { y1: m.top, y2: m.top + ih, class: 'crosshair', visibility: 'hidden' });
+    const cross = svg('line', { y1: m.top, y2: m.top + ih + (C ? baseH + 4 : 0), class: 'crosshair', visibility: 'hidden' });
     root.append(cross);
     const hit = svg('rect', { x: m.left - step / 2, y: 0, width: iw + step, height: height, fill: 'transparent', tabindex: '0', class: 'hit' });
     root.append(hit);
@@ -454,8 +530,14 @@
       tipRow('key-value', withUnit(fmt(p.value, kpi), kpi), 'Wartość'),
       tipRow('key-expected', withUnit(fmt(p.expected, kpi), kpi), 'Oczekiwana'),
       tipRow('key-band', `${fmt(p.lower, kpi)} – ${fmt(p.upper, kpi)}`, 'Zakres normy'),
-      tipRow(null, dev.text, 'Odchylenie'),
+      tipRow(null, dev.text + (p.withinSampling ? ' (w granicach błędu z bazy)' : ''), 'Odchylenie'),
     ];
+    const C = kpi.counts;
+    const i = p.index - state.data.start;
+    if (C && C.den[i] > 0 && C.num[i] !== null) {
+      rows.push(tipRow(null, `${int(C.num[i])} z ${int(C.den[i])}`, C.denUnit));
+      if (Number.isFinite(p.ciLo)) rows.push(tipRow(null, `${fmt(p.ciLo, { decimals: 1 })} – ${fmt(p.ciHi, { decimals: 1 })}%`, 'Przedział 95%'));
+    }
     tip.replaceChildren(...rows);
     tip.hidden = false;
     const w = tip.offsetWidth;
@@ -493,6 +575,9 @@
       for (const r of state.results) {
         const p = pointAt(r, q);
         const td = el('td', { class: 'num', text: fmt(p.value, r.kpi) });
+        const C = r.kpi.counts;
+        const i = q - state.data.start;
+        if (C && C.den[i] > 0 && C.num[i] !== null) td.append(el('span', { class: 'muted cell-counts', text: ` (${int(C.num[i])}/${int(C.den[i])})` }));
         if (p.severity === 'anomalia' || p.severity === 'obserwacja') {
           td.classList.add('cell-' + p.severity);
           td.prepend(el('span', { class: 'cell-flag', title: SEVERITY_LABEL[p.severity], text: SEVERITY_ICON[p.severity] + ' ' }));

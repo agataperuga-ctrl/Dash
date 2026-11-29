@@ -1,6 +1,6 @@
 // Przykładowe dane demonstracyjne (syntetyczne) — w tym celowo wstawione anomalie.
 window.SAMPLE_CSV = `
-wskaznik;jednostka;kierunek;kwartal;wartosc
+wskaznik;jednostka;kierunek;kwartal;wartosc;licznik;mianownik;jednostka_mianownika;licznik_wartosc;mianownik_wartosc
 Przychody;mln PLN;wyżej;2021-Q1;109.8
 Przychody;mln PLN;wyżej;2021-Q2;121.0
 Przychody;mln PLN;wyżej;2021-Q3;123.8
@@ -162,6 +162,29 @@ Rezygnacja kart 15M;%;niżej;2025-Q4;33.8
 Rezygnacja kart 15M;%;niżej;2026-Q1;32.0
 Rezygnacja kart 15M;%;niżej;2026-Q2;30.4
 Rezygnacja kart 15M;%;niżej;2026-Q3;29.0
+Sprzedaż poza rynkiem docelowym;%;niżej;2021-Q1;;16;454;transakcji;0.45;21.6
+Sprzedaż poza rynkiem docelowym;%;niżej;2021-Q2;;43;1606;transakcji;1.13;80.2
+Sprzedaż poza rynkiem docelowym;%;niżej;2021-Q3;;53;1449;transakcji;1.07;71.9
+Sprzedaż poza rynkiem docelowym;%;niżej;2021-Q4;;59;1612;transakcji;1.76;77.5
+Sprzedaż poza rynkiem docelowym;%;niżej;2022-Q1;;22;542;transakcji;0.46;29.4
+Sprzedaż poza rynkiem docelowym;%;niżej;2022-Q2;;61;1634;transakcji;1.81;84.0
+Sprzedaż poza rynkiem docelowym;%;niżej;2022-Q3;;55;1734;transakcji;1.58;81.0
+Sprzedaż poza rynkiem docelowym;%;niżej;2022-Q4;;52;1729;transakcji;1.07;82.6
+Sprzedaż poza rynkiem docelowym;%;niżej;2023-Q1;;26;543;transakcji;0.53;29.2
+Sprzedaż poza rynkiem docelowym;%;niżej;2023-Q2;;59;1854;transakcji;1.55;100.9
+Sprzedaż poza rynkiem docelowym;%;niżej;2023-Q3;;59;1733;transakcji;1.24;80.8
+Sprzedaż poza rynkiem docelowym;%;niżej;2023-Q4;;78;1926;transakcji;2.01;98.6
+Sprzedaż poza rynkiem docelowym;%;niżej;2024-Q1;;35;652;transakcji;1.04;34.0
+Sprzedaż poza rynkiem docelowym;%;niżej;2024-Q2;;70;1934;transakcji;1.96;102.2
+Sprzedaż poza rynkiem docelowym;%;niżej;2024-Q3;;67;1857;transakcji;1.6;97.6
+Sprzedaż poza rynkiem docelowym;%;niżej;2024-Q4;;71;1869;transakcji;1.7;88.9
+Sprzedaż poza rynkiem docelowym;%;niżej;2025-Q1;;17;689;transakcji;0.39;32.9
+Sprzedaż poza rynkiem docelowym;%;niżej;2025-Q2;;81;2132;transakcji;1.62;106.3
+Sprzedaż poza rynkiem docelowym;%;niżej;2025-Q3;;81;2172;transakcji;1.84;110.0
+Sprzedaż poza rynkiem docelowym;%;niżej;2025-Q4;;67;2019;transakcji;1.46;91.6
+Sprzedaż poza rynkiem docelowym;%;niżej;2026-Q1;;26;648;transakcji;0.54;33.3
+Sprzedaż poza rynkiem docelowym;%;niżej;2026-Q2;;62;2000;transakcji;1.63;108.0
+Sprzedaż poza rynkiem docelowym;%;niżej;2026-Q3;;52;1240;transakcji;1.08;65.7
 `;
 
 // Przykładowe progi RAG — celowo różnie skalibrowane, żeby pokazać typowe problemy.
@@ -175,4 +198,5 @@ Koszt pozyskania klienta (CAC);niżej;480;550;;;;;
 NPS;wyżej;43;42;;;;;
 Rotacja pracowników;niżej;3.0;3.2;;;;;
 Rezygnacja kart 15M;niżej;15;25;;;15;2027-Q4;2024-Q3
+Sprzedaż poza rynkiem docelowym;niżej;4;5;;;;;
 `;
