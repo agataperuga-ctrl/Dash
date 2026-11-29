@@ -46,7 +46,10 @@
     trendMaterial: 2,       // trend liczy się, gdy zmiana w bieżącym okresie (tempo × kwartały) ≥ 2σ szumu
     trendSlowing: 0.5,      // tempo z ostatnich 4 kw. < 50% bieżącego = „tempo wyraźnie słabnie”
     mostlyGreen: 0.8,       // „pogorszenie w zielonym”: zielony w ≥ 80% okna
-    pathTolerance: 1,       // ścieżka: bursztyn, gdy wynik gorszy od ścieżki o mniej niż 1σ            // „zawsze zielony” jest problemem, gdy typowa wartość leży ≥ 3σ od progu
+    pathTolerance: 1,
+    longAmber: 3,           // „długi bursztyn”: co najmniej 3 kwartały bursztynu z rzędu
+    hysteresis: 0.5,        // histereza: poprawa koloru dopiero o 0,5σ za progiem
+    confirm: 2,             // potwierdzenie: zmiana koloru po 2 kolejnych kwartałach       // ścieżka: bursztyn, gdy wynik gorszy od ścieżki o mniej niż 1σ            // „zawsze zielony” jest problemem, gdy typowa wartość leży ≥ 3σ od progu
     minAmberSigma: 1,       // sugerowana strefa bursztynowa nie węższa niż 1σ szumu
     noiseAmber: 1,          // metoda „szum”: bursztyn od 1σ…
     noiseRed: 2,            // …czerwony od 2σ od mediany okna           // „bursztyn ostrzega”: czerwony w ciągu 2 kolejnych kwartałów
@@ -327,6 +330,83 @@
    * thr: { direction, green, red } — może być niepełne (wtedy tylko sugestia)
    * opts: { target: {G,A,R}, window: liczba ostatnich kwartałów (0 = całość) }
    */
+  /*
+   * Progi obowiązujące w kwartale i (indeks osi):
+   *  - sezonowe (thr.seasonal): progi bazowe dotyczą poziomu bez sezonowości, w kwartale są mnożone
+   *    przez indeks sezonowy (model multiplikatywny) lub przesuwane o niego (addytywny),
+   *  - historyczne (historical = true): z thr.history [{ fromQ, green, red }] obowiązującego wtedy wpisu;
+   *    ostatni wpis to zawsze progi bieżące.
+   */
+  function thresholdsAt(thr, i, start, det, historical) {
+    let green = thr.green;
+    let red = thr.red;
+    if (historical && Array.isArray(thr.history) && thr.history.length) {
+      // ostatni wpis z fromQ ≤ kwartał (przed pierwszym wpisem — pierwszy); ostatni wpis = progi bieżące
+      const q = start + i;
+      let e = thr.history[0];
+      for (const h of thr.history) if (h.fromQ <= q) e = h;
+      if (e !== thr.history[thr.history.length - 1]) { green = e.green; red = e.red; }
+    }
+    if (thr.seasonal && det && det.enough && det.seasonal) {
+      const sf = det.seasonal[(start + i) % 4];
+      if (det.model === 'mult') { green *= sf; red *= sf; } else { green += sf; red += sf; }
+    }
+    return { direction: thr.direction, green, red };
+  }
+
+  /*
+   * Reguła zmiany koloru (na kolejnych kwartałach z danymi):
+   *  - 'potwierdzenie': nowy kolor dopiero, gdy surowy status utrzyma się 2 kwartały z rzędu
+   *    (wyjątek: kwartał-anomalia zmienia kolor od razu — szok to nie szum),
+   *  - 'histereza': pogorszenie od razu, poprawa dopiero gdy wartość jest o 0,5σ za progiem.
+   */
+  function applyRule(rule, values, raw, thrAt, sigma, direction, isAnomaly) {
+    const out = raw.slice();
+    if (!rule || rule === 'brak') return out;
+    const sign = direction === 'up' ? 1 : -1;
+    const RANKS = { G: 0, A: 1, R: 2 };
+    let prev = null;
+    let lastRaw = null; // surowy status poprzedniego kwartału z danymi
+    for (let i = 0; i < values.length; i++) {
+      const s = raw[i];
+      if (!s) continue;
+      if (prev === null) { out[i] = s; prev = s; lastRaw = s; continue; }
+      if (rule === 'potwierdzenie') {
+        // Zmiana, gdy 2 kolejne kwartały są po tej samej stronie obecnego koloru; nowy kolor = ostrożniejszy z dwóch
+        // (przy poprawie gorszy, przy pogorszeniu łagodniejszy). Kwartał-anomalia pogarsza kolor od razu.
+        const d = Math.sign(RANKS[s] - RANKS[prev]);
+        const dPrev = lastRaw === null ? 0 : Math.sign(RANKS[lastRaw] - RANKS[prev]);
+        if (d > 0 && isAnomaly(i)) prev = s;
+        else if (d !== 0 && d === dPrev) {
+          const pick = d < 0 ? Math.max(RANKS[s], RANKS[lastRaw]) : Math.min(RANKS[s], RANKS[lastRaw]);
+          prev = STATUSES[pick];
+        }
+        out[i] = prev;
+        lastRaw = s;
+      } else if (rule === 'histereza') {
+        if (RANKS[s] >= RANKS[prev] || !isNum(sigma)) { out[i] = s; prev = s; continue; }
+        // poprawa: oceniamy wartość przesuniętą o h w złą stronę
+        const shifted = classify(values[i] - sign * RULES.hysteresis * sigma, thrAt(i));
+        const st = RANKS[shifted] > RANKS[prev] ? prev : shifted;
+        out[i] = st;
+        prev = st;
+      }
+    }
+    return out;
+  }
+
+  function countChanges(list, idx) {
+    let c = 0;
+    let prev = null;
+    for (const i of idx) {
+      const s = list[i];
+      if (!s) continue;
+      if (prev !== null && s !== prev) c++;
+      prev = s;
+    }
+    return c;
+  }
+
   function evaluate(kpi, start, thr, opts) {
     const o = opts || {};
     const target = normalizeTarget(o.target);
@@ -347,13 +427,19 @@
     const det = detect(values, start, { sensitivity: 'standardowa' });
     const sigma = noiseSigma(det, from);
 
+    const seasonalOn = !!(thr && thr.seasonal && det.enough && det.seasonal);
     let suggestion = null;
     if (!o.noSuggest) {
-      suggestion = suggest(values.slice(from), direction, { target, decimals, sigma, method: o.method });
+      // Przy progach sezonowych sugestia dotyczy poziomu bez sezonowości.
+      const base0 = seasonalOn
+        ? values.map((v, i) => (v === null ? null : det.model === 'mult' ? v / det.seasonal[(start + i) % 4] : v - det.seasonal[(start + i) % 4]))
+        : values;
+      suggestion = suggest(base0.slice(from), direction, { target, decimals, sigma, method: o.method });
       if (suggestion) {
         suggestion.fromIndex += from;
+        if (seasonalOn) suggestion.seasonal = true;
         // Sugestia przechodzi ten sam test co progi użytkownika.
-        const check = evaluate(kpi, start, suggestion, { ...o, noSuggest: true, path: null });
+        const check = evaluate(kpi, start, suggestion, { ...o, noSuggest: true, path: null, rule: 'brak' });
         suggestion = { ...suggestion, verdict: check.verdict, findings: check.findings };
       }
     }
@@ -374,6 +460,8 @@
     const error = validate(thr && { ...thr, direction });
     if (error) return { ...base, valid: false, error, statuses: values.map(() => null), findings: [], verdict: 'brak' };
     const t = { direction, green: thr.green, red: thr.red };
+    const thrFull = { ...thr, direction };
+    const thrAt = (i) => thresholdsAt(thrFull, i, start, det, false);
 
     // Przy istotnym trendzie sugestia luzująca próg czerwony goniłaby wynik — zamiast kalibrować, przesuwałaby poprzeczkę.
     if (suggestion && trend && trend.relevant) {
@@ -385,7 +473,8 @@
       }
     }
 
-    const statuses = values.map((v) => classify(v, t)); // cała oś — do wykresu
+    const statuses = values.map((v, i) => classify(v, thrAt(i))); // cała oś — do wykresu
+    const thresholdsByIndex = values.map((_, i) => thrAt(i));
     const seq = idx.map((i) => ({ i, s: statuses[i], v: values[i] }));
     const all = countStatuses(seq.map((x) => x.s));
     const anomalyAt = (i) => det.enough && det.points[i].severity === 'anomalia';
@@ -472,7 +561,54 @@
       if (bad && statuses[i] === 'G') missed.push(i);
     }
 
+    // Najdłuższa seria bursztynu w oknie.
+    let amberRun = { len: 0, from: null, to: null };
+    for (let k = 0, run = 0, runFrom = null; k < seq.length; k++) {
+      if (seq[k].s === 'A') {
+        if (!run) runFrom = seq[k].i;
+        run++;
+        if (run > amberRun.len) amberRun = { len: run, from: runFrom, to: seq[k].i, open: k === seq.length - 1 };
+      } else run = 0;
+    }
+    if (amberRun.len && amberRun.to !== seq[seq.length - 1].i) amberRun.open = false;
+
+    // Reguła zmiany koloru: podgląd, jak zmieniłaby historię.
+    const rule = o.rule && o.rule !== 'brak' ? o.rule : null;
+    let ruled = null;
+    if (rule) {
+      const st = applyRule(rule, values, statuses, thrAt, sigma, direction, anomalyAt);
+      const RANKS = { G: 0, A: 1, R: 2 };
+      let later = 0;
+      let longer = 0;
+      for (const { i } of seq) {
+        if (!st[i] || !statuses[i] || st[i] === statuses[i]) continue;
+        if (RANKS[st[i]] < RANKS[statuses[i]]) later++; else longer++;
+      }
+      ruled = { rule, statuses: st, changes: countChanges(st, idx), later, longer };
+    }
+
+    // Historia progów: kolor według progów obowiązujących wtedy vs według obecnych.
+    let history = null;
+    if (Array.isArray(thr.history) && thr.history.length > 1) {
+      const hAt = (i) => thresholdsAt(thrFull, i, start, det, true);
+      const hst = values.map((v, i) => classify(v, hAt(i)));
+      const differ = seq.filter((x) => hst[x.i] !== statuses[x.i]).map((x) => x.i);
+      // zmiany koloru w kwartale zmiany progów przy niewielkiej zmianie wyniku
+      const artefacts = [];
+      for (const e of thr.history.slice(1)) {
+        const i = e.fromQ - start;
+        if (i <= 0 || i >= values.length || !isNum(values[i])) continue;
+        let j = i - 1;
+        while (j >= 0 && !isNum(values[j])) j--;
+        if (j < 0) continue;
+        const small = !isNum(sigma) || Math.abs(values[i] - values[j]) < sigma;
+        if (hst[i] !== hst[j] && small) artefacts.push({ i, from: hst[j], to: hst[i] });
+      }
+      history = { statuses: hst, thresholdsByIndex: values.map((_, i) => hAt(i)), differ, artefacts, entries: thr.history };
+    }
+
     const stats = {
+      amberRun, ruled, history, thresholdsByIndex, seasonalThresholds: seasonalOn,
       all, changes, pairs, changeRate: pairs ? changes / pairs : NaN, randomChangeRate,
       jumps, noiseJumps, intoRed, intoRedFromAmber, redNonAnomaly, amberEvents, amberThenRed,
       amberWidth, amberRatio, typical, marginTypical, season, drift, missed,
@@ -605,6 +741,27 @@
         + ' — RAG pokazał wtedy zielony. Progi są zbyt odległe od typowego poziomu.');
     }
 
+    if (s.amberRun.len >= RULES.longAmber) {
+      const a = s.amberRun;
+      add('uwaga', 'dlugi-bursztyn', 'Długi bursztyn',
+        `Bursztyn przez ${a.len} kw. z rzędu (${Anomalies.quarterLabel(base.start + a.from)} – ${Anomalies.quarterLabel(base.start + a.to)})`
+        + (a.open ? ', nadal trwa' : '') + ' — ani powrót do zielonego, ani eskalacja.'
+        + ' Bursztyn bez działania i terminu staje się „parkingiem”: ustal właściciela, działanie i limit (np. 2 kw.), po którym następuje eskalacja albo uzasadniona zmiana progu.');
+    }
+
+    if (s.history && s.history.artefacts.length) {
+      const GEN = { G: 'zielonego', A: 'bursztynowego', R: 'czerwonego' };
+      const NOM = { G: 'zielony', A: 'bursztynowy', R: 'czerwony' };
+      add('uwaga', 'zmiana-progow', 'Kolor zmieniony przez zmianę progów',
+        s.history.artefacts.map((x) => `${Anomalies.quarterLabel(base.start + x.i)}: z ${GEN[x.from]} na ${NOM[x.to]}`).join('; ')
+        + ' — w kwartale zmiany progów, przy zmianie wyniku mniejszej niż typowy szum. To efekt nowych progów, nie zmiana sytuacji;'
+        + ' w raporcie zaznacz datę zmiany progów albo porównuj historię jednymi progami.');
+    } else if (s.history && s.history.differ.length) {
+      add('info', 'zmiana-progow', 'Progi zmieniały się w czasie',
+        `W ${s.history.differ.length} kw. kolor według progów obowiązujących wtedy różni się od koloru według obecnych progów.`
+        + ' Porównując kolory w czasie, porównujesz też progi — ocena kalibracji używa obecnych.');
+    }
+
     const covered = out.some((f) => ['zawsze-zielony', 'zielony-blisko', 'zawsze-czerwony', 'chronicznie-czerwony', 'poprawa-w-czerwonym'].includes(f.code));
     if (!covered && isNum(s.distance) && s.distance >= RULES.distanceWarn) {
       add('uwaga', 'rozklad', 'Rozkład odbiega od docelowego',
@@ -656,7 +813,7 @@
    * Zwraca { map: Map(nazwa -> {direction, green, red, path?}), errors }.
    */
   function parseThresholdsCsv(text, KpiData) {
-    text = String(text).replace(/^﻿/, '').trim();
+    text = String(text).replace(/^\uFEFF/, '').trim();
     const firstLine = text.split(/\r?\n/, 1)[0] || '';
     const delimiter = ['\t', ';', ','].reduce((best, d) =>
       firstLine.split(d).length > firstLine.split(best).length ? d : best, ';');
@@ -668,44 +825,73 @@
     const find = (aliases) => header.findIndex((h) => aliases.includes(h));
     const c = {
       name: find(['wskaznik', 'kpi', 'nazwa', 'metric', 'indicator']),
-      dir: find(['kierunek', 'direction', 'cel']),
+      dir: find(['kierunek', 'direction']),
       green: find(['prog_zielony', 'prog zielony', 'zielony', 'green']),
       red: find(['prog_czerwony', 'prog czerwony', 'czerwony', 'red']),
       target: find(['cel', 'cel_wartosc', 'target']),
       deadline: find(['termin_celu', 'termin celu', 'termin', 'deadline']),
       pathStart: find(['start_sciezki', 'start sciezki', 'start']),
       tolerance: find(['tolerancja_sigma', 'tolerancja', 'tolerance']),
+      fromQ: find(['od_kwartalu', 'od kwartalu', 'obowiazuje_od', 'od', 'from']),
+      seasonal: find(['progi_sezonowe', 'progi sezonowe', 'sezonowe', 'seasonal']),
     };
     if (c.name < 0 || c.green < 0 || c.red < 0) {
       return { map, errors: ['Plik progów wymaga kolumn: wskaznik, prog_zielony, prog_czerwony.'] };
     }
+    const yes = (v) => ['tak', 't', '1', 'true', 'x', 'yes'].includes(KpiData.normalizeHeader(v || ''));
+    const byName = new Map();
     rows.slice(1).forEach((r, i) => {
+      const line = i + 2;
       const name = (r[c.name] || '').trim();
       const green = KpiData.parseNumber(r[c.green] || '').value;
       const red = KpiData.parseNumber(r[c.red] || '').value;
       if (!name) return;
-      if (!isNum(green) || !isNum(red)) { errors.push(`Wiersz ${i + 2}: nieprawidłowe progi dla „${name}”.`); return; }
-      const direction = (c.dir >= 0 && KpiData.parseDirection(r[c.dir])) || inferDirection(green, red);
-      const entry = { direction, green, red };
+      if (!isNum(green) || !isNum(red)) { errors.push(`Wiersz ${line}: nieprawidłowe progi dla „${name}”.`); return; }
+      const fromRaw = c.fromQ >= 0 ? (r[c.fromQ] || '').trim() : '';
+      const fromQ = fromRaw ? Anomalies.parseQuarter(fromRaw) : null;
+      if (fromRaw && fromQ === null) { errors.push(`Wiersz ${line}: nierozpoznany kwartał „${fromRaw}” w od_kwartalu.`); return; }
+      const row = { line, green, red, fromQ, direction: (c.dir >= 0 && KpiData.parseDirection(r[c.dir])) || inferDirection(green, red) };
       const target = c.target >= 0 ? KpiData.parseNumber(r[c.target] || '').value : NaN;
       const targetQ = c.deadline >= 0 ? Anomalies.parseQuarter(r[c.deadline] || '') : null;
       if (isNum(target) || targetQ !== null) {
         if (!isNum(target) || targetQ === null) {
-          errors.push(`Wiersz ${i + 2}: ścieżka „${name}” wymaga celu i terminu (np. 2027-Q4) — pominięto ścieżkę.`);
+          errors.push(`Wiersz ${line}: ścieżka „${name}” wymaga celu i terminu (np. 2027-Q4) — pominięto ścieżkę.`);
         } else {
           const startQ = c.pathStart >= 0 ? Anomalies.parseQuarter(r[c.pathStart] || '') : null;
           const tol = c.tolerance >= 0 ? KpiData.parseNumber(r[c.tolerance] || '').value : NaN;
-          entry.path = { target, targetQ, startQ, tolerance: isNum(tol) ? tol : RULES.pathTolerance };
+          row.path = { target, targetQ, startQ, tolerance: isNum(tol) ? tol : RULES.pathTolerance };
         }
       }
-      map.set(name, entry);
+      if (c.seasonal >= 0 && yes(r[c.seasonal])) row.seasonal = true;
+      if (!byName.has(name)) byName.set(name, []);
+      byName.get(name).push(row);
     });
+    for (const [name, list] of byName) {
+      // Kilka wierszy jednego wskaźnika: historia progów (od_kwartalu); bez od_kwartalu — wygrywa ostatni.
+      let entries = list;
+      if (list.length > 1) {
+        if (list.some((x) => x.fromQ === null)) {
+          errors.push(`„${name}”: kilka wierszy bez od_kwartalu — użyto ostatniego.`);
+          entries = [list[list.length - 1]];
+        } else {
+          entries = list.slice().sort((a, b) => a.fromQ - b.fromQ);
+        }
+      }
+      const cur = entries[entries.length - 1];
+      const entry = { direction: entries.map((x) => x.direction).filter(Boolean).pop() || null, green: cur.green, red: cur.red };
+      const withPath = list.filter((x) => x.path).pop();
+      if (withPath) entry.path = withPath.path;
+      if (list.some((x) => x.seasonal)) entry.seasonal = true;
+      if (entries.length > 1) entry.history = entries.map((x) => ({ fromQ: x.fromQ, green: x.green, red: x.red }));
+      map.set(name, entry);
+    }
     return { map, errors };
   }
 
+
   return {
     classify, validate, inferDirection, quantile, suggest, evaluate, parseThresholdsCsv,
-    countStatuses, fisherExact, mannKendall, theilSen, trendOf, quartersUntil, evaluatePath,
+    countStatuses, fisherExact, thresholdsAt, applyRule, mannKendall, theilSen, trendOf, quartersUntil, evaluatePath,
     DEFAULT_TARGET, RULES, MIN_POINTS,
   };
 });

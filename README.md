@@ -60,9 +60,11 @@ czy wynikające z nich statusy niosą informację. Dane wczytuje się tak samo j
 - w osobnym pliku (**Wczytaj progi CSV**), wzór: `data/progi-rag-przyklad.csv`
   (kolumny ścieżki są opcjonalne)
   ```
-  wskaznik;kierunek;prog_zielony;prog_czerwony;cel;termin_celu;start_sciezki;tolerancja_sigma
-  NPS;wyżej;43;42;;;;
-  Rezygnacja kart 15M;niżej;15;25;15;2027-Q4;2024-Q3;1
+  wskaznik;kierunek;prog_zielony;prog_czerwony;od_kwartalu;progi_sezonowe;cel;termin_celu;start_sciezki;tolerancja_sigma
+  NPS;wyżej;43;42;;;;;;
+  Nowi klienci;wyżej;2400;2200;2021-Q1;;;;;
+  Nowi klienci;wyżej;2600;2400;2024-Q1;;;;;
+  Rezygnacja kart 15M;niżej;15;25;;;15;2027-Q4;2024-Q3;1
   ```
 - albo w kolumnach `prog_zielony` / `prog_czerwony` pliku z danymi (jeśli zmieniały się w czasie, użyte są najnowsze),
 - albo wpisane wprost w tabeli; każda zmiana przelicza wynik od razu. **Pobierz progi CSV** zapisuje bieżący stan.
@@ -99,6 +101,24 @@ lub sezonowości), problemem są statyczne progi jako takie, a nie ich wartości
 
 Przy istotnym trendzie **sugestie luzujące próg czerwony są blokowane** — dopasowanie progów do historii
 goniłoby wynik (np. przy rezygnacji spadającej z 45% do 29% „metoda szumu” ustawiłaby zielony przy ~45%).
+
+### Reguły zmiany koloru, progi sezonowe i historia progów
+
+- **Reguła zmiany koloru** (lista „Reguła zmiany koloru”; podgląd na historii jako pasek „Po regule”, ocena kalibracji
+  pozostaje na surowych kolorach):
+  - *potwierdzenie przez 2 kw.* — kolor zmienia się, gdy 2 kolejne kwartały są po tej samej stronie obecnego koloru;
+    nowy kolor to ostrożniejszy z dwóch; kwartał-anomalia pogarsza kolor od razu,
+  - *histereza 0,5σ* — pogorszenie od razu, poprawa dopiero gdy wynik jest o 0,5σ za progiem.
+  Karta pokazuje liczbę zmian statusu przed i po regule oraz w ilu kwartałach gorszy kolor pojawił się później
+  (lub wcale) i w ilu utrzymał się dłużej.
+- **Progi sezonowe** (przełącznik w tabeli progów lub kolumna `progi_sezonowe` = `tak`): progi dotyczą poziomu bez
+  sezonowości, w kwartale są mnożone przez indeks sezonowy (lub przesuwane o niego w modelu addytywnym).
+- **Historia progów**: kilka wierszy wskaźnika w pliku progów z kolumną `od_kwartalu` (albo zmienne progi w kolumnach
+  pliku danych). Pasek „Wtedy” i kropkowane linie pokazują kolory i progi obowiązujące w danym kwartale; diagnoza
+  „Kolor zmieniony przez zmianę progów” wskazuje zmiany koloru w kwartale zmiany progów przy zmianie wyniku < σ.
+- **Długi bursztyn**: co najmniej 3 kwartały bursztynu z rzędu.
+- **Podgląd raportu** (ostatni kwartał): kolor po regule, kierunek, odległość od progu (w jednostkach i σ),
+  postęp na ścieżce, osobna flaga anomalii i uwagi.
 
 ### Ścieżka dojścia do celu
 

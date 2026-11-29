@@ -94,7 +94,7 @@
 .zone-A { fill: var(--zone-a); }
 .zone-R { fill: var(--zone-r); }
 .grid-rag { stroke-opacity: 0.6; }
-.thr-line { stroke: var(--thr-line); stroke-width: 1; }
+.thr-line { fill: none; stroke: var(--thr-line); stroke-width: 1; }
 .thr-sugg { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 2 3; stroke-linecap: round; }
 .thr-label { fill: var(--ink-2); font-size: 11px; font-weight: 600; }
 .mark-status { stroke: var(--surface); stroke-width: 1.5; }
@@ -194,3 +194,20 @@
 .calib-box { margin-top: 12px; }
 .calib-box p + p { margin-top: 4px; }
 #findings { margin-top: 8px; }
+
+/* reguły, historia progów, podgląd raportu */
+.season-toggle { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 11px; color: var(--ink-2); white-space: nowrap; }
+.thr-none { stroke: none; }
+.thr-hist { fill: none; stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 1 3; stroke-linecap: round; }
+.lg-hist { width: 16px; height: 0; border-top: 1.5px dotted var(--ink-2); }
+.thr-notes { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--selected); }
+.thr-notes p { margin: 0; font-size: 13px; color: var(--ink-2); }
+.thr-notes strong { color: var(--ink); }
+.status-cell { display: inline-flex; align-items: center; gap: 6px; }
+.strip-chip { display: inline-grid; place-items: center; width: 18px; height: 16px; border-radius: 3px; font-size: 10px; font-weight: 700; }
+.st-bg-G { background: var(--rag-g); color: var(--rag-g-ink); }
+.st-bg-A { background: var(--rag-a); color: var(--rag-a-ink); }
+.st-bg-R { background: var(--rag-r); color: var(--rag-r-ink); }
+.report-table td.notes-cell { white-space: normal; min-width: 160px; font-size: 12px; color: var(--ink-2); }
+.report-table td { white-space: normal; }
+.report-table .note { font-size: 11px; }

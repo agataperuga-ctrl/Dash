@@ -126,6 +126,17 @@
         const latest = k.thr.get(Math.max(...k.thr.keys()));
         const sig = (t) => t.green + '|' + t.red;
         out.thresholds = { green: latest.green, red: latest.red, varied: new Set([...k.thr.values()].map(sig)).size > 1 };
+        if (out.thresholds.varied) {
+          // historia: kwartały, w których progi się zmieniły
+          const qs = [...k.thr.keys()].sort((a, b) => a - b);
+          const history = [];
+          for (const q of qs) {
+            const t = k.thr.get(q);
+            const last = history[history.length - 1];
+            if (!last || sig(last) !== sig(t)) history.push({ fromQ: q, green: t.green, red: t.red });
+          }
+          out.thresholds.history = history;
+        }
       }
       return out;
     });

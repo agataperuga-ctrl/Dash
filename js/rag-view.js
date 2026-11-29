@@ -37,6 +37,7 @@
     results: new Map(),
     window: 0,
     method: 'szum',
+    rule: 'brak',
     target: { G: 0.7, A: 0.2, R: 0.1 },
     rows: new Map(),
   };
@@ -98,11 +99,23 @@
     return d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? few : many;
   }
 
+  // Progi przeliczone (sezonowe) zaokrąglone do precyzji danych.
+  function ruleRounded(thr, kpi) {
+    const d = Math.max(kpi.decimals, 0);
+    const f = Math.pow(10, d);
+    const r = (v) => Math.round(v * f) / f;
+    return rule({ ...thr, green: r(thr.green), red: r(thr.red) });
+  }
+
   function rule(thr) {
     if (!thr || !isNum(thr.green) || !isNum(thr.red)) return '—';
     return thr.direction === 'down'
       ? `Z ≤ ${fmtThr(thr.green)} · C > ${fmtThr(thr.red)}`
       : `Z ≥ ${fmtThr(thr.green)} · C < ${fmtThr(thr.red)}`;
+  }
+
+  function pText(p) {
+    return p < 0.001 ? 'p < 0,001' : 'p = ' + p.toFixed(3).replace('.', ',');
   }
 
   function slopeText(v, kpi) {
@@ -118,12 +131,12 @@
     const t = r.trend;
     if (!t) return el('span', { class: 'muted', text: '—' });
     if (!t.relevant) {
-      return el('span', { class: 'trend trend-none', title: t.significant ? 'Istotny statystycznie, ale mniejszy niż 2σ szumu' : `Brak istotnego trendu (p = ${t.p.toFixed(3).replace('.', ',')})` },
+      return el('span', { class: 'trend trend-none', title: t.significant ? 'Istotny statystycznie, ale mniejszy niż 2σ szumu' : `Brak istotnego trendu (${pText(t.p)})` },
         el('span', { 'aria-hidden': 'true', text: '→ ' }), 'brak');
     }
     const good = t.favourable;
     const arrow = t.slope > 0 ? '↗' : '↘';
-    return el('span', { class: 'trend tone-' + (good === null ? 'neutral' : good ? 'good' : 'bad'), title: slopeText(t.slope, kpi) + ` (p = ${t.p.toFixed(3).replace('.', ',')})` },
+    return el('span', { class: 'trend tone-' + (good === null ? 'neutral' : good ? 'good' : 'bad'), title: slopeText(t.slope, kpi) + ` (${pText(t.p)})` },
       el('span', { 'aria-hidden': 'true', text: arrow + ' ' }), good === null ? slopeText(t.slope, kpi) : good ? 'poprawa' : 'pogorszenie');
   }
 
@@ -150,7 +163,7 @@
   function evaluateOne(kpi) {
     const thr = state.thr.get(kpi.name);
     const r = Rag.evaluate(kpi, state.data.start, thr,
-      { window: state.window, method: state.method, target: state.target, path: thr && thr.path ? thr.path : null });
+      { window: state.window, method: state.method, target: state.target, rule: state.rule, path: thr && thr.path ? thr.path : null });
     state.results.set(kpi.name, r);
     return r;
   }
@@ -160,7 +173,7 @@
   }
 
   function clone(t) {
-    return { ...t, path: t.path ? { ...t.path } : undefined };
+    return { ...t, path: t.path ? { ...t.path } : undefined, history: t.history ? t.history.map((h) => ({ ...h })) : undefined };
   }
 
   function blankThr(kpi) {
@@ -198,8 +211,9 @@
       if (kpi.thresholds && isNum(kpi.thresholds.green) && isNum(kpi.thresholds.red)) {
         const { green, red } = kpi.thresholds;
         t = { direction: kpi.direction || Rag.inferDirection(green, red), green, red };
+        if (kpi.thresholds.history) t.history = kpi.thresholds.history;
         fromColumns++;
-        if (kpi.thresholds.varied) notes.push(`„${kpi.name}”: progi zmieniały się w czasie — test używa najnowszych.`);
+        if (kpi.thresholds.varied) notes.push(`„${kpi.name}”: progi zmieniały się w czasie — ocena kalibracji używa obecnych, kolory z tamtego czasu są na pasku „Wtedy”.`);
       } else if (!thresholdsText && prev.has(kpi.name)) {
         t = { ...prev.get(kpi.name) };
         carried++;
@@ -262,13 +276,16 @@
       dir.value = thr.direction || '';
       const green = el('input', { class: 'thr-input', inputmode: 'decimal', autocomplete: 'off', value: fmtThr(thr.green), 'aria-label': `Próg zielony: ${kpi.name}` });
       const red = el('input', { class: 'thr-input', inputmode: 'decimal', autocomplete: 'off', value: fmtThr(thr.red), 'aria-label': `Próg czerwony: ${kpi.name}` });
+      const seasonal = el('input', { type: 'checkbox' });
+      seasonal.checked = !!thr.seasonal;
       const onEdit = () => {
         const parse = (s) => parseNumber(String(s).replace('−', '-')).value;
         const prev = state.thr.get(kpi.name) || {};
-        state.thr.set(kpi.name, { ...prev, direction: dir.value || null, green: parse(green.value), red: parse(red.value) });
+        state.thr.set(kpi.name, { ...prev, direction: dir.value || null, green: parse(green.value), red: parse(red.value), seasonal: seasonal.checked });
         refresh(kpi);
       };
       dir.addEventListener('change', onEdit);
+      seasonal.addEventListener('change', onEdit);
       green.addEventListener('input', onEdit);
       red.addEventListener('input', onEdit);
 
@@ -280,11 +297,12 @@
       const nameCell = el('th', { scope: 'row' },
         el('a', { href: '#karta-' + slug(kpi.name), text: kpi.name }),
         kpi.unit ? el('span', { class: 'muted unit', text: ' ' + kpi.unit }) : null);
-      const tr = el('tr', {}, nameCell, el('td', { 'data-label': 'Kierunek' }, dir),
+      const tr = el('tr', {}, nameCell, el('td', { 'data-label': 'Kierunek' }, dir,
+        el('label', { class: 'season-toggle', title: 'Progi dotyczą poziomu bez sezonowości; w każdym kwartale przesuwa je indeks sezonowy' }, seasonal, ' progi sezonowe')),
         el('td', { class: 'num', 'data-label': 'Próg zielony' }, green), el('td', { class: 'num', 'data-label': 'Próg czerwony' }, red),
         cells.dist, cells.changes, cells.trend, cells.verdict, cells.sugg);
       tbody.append(tr);
-      state.rows.set(kpi.name, { tr, dir, green, red, cells });
+      state.rows.set(kpi.name, { tr, dir, green, red, seasonal, cells });
     }
   }
 
@@ -294,6 +312,7 @@
     row.dir.value = thr.direction || '';
     row.green.value = fmtThr(thr.green);
     row.red.value = fmtThr(thr.red);
+    row.seasonal.checked = !!thr.seasonal;
   }
 
   function applySuggestion(kpi) {
@@ -331,6 +350,78 @@
     } else {
       cells.sugg.append(el('span', { class: 'muted', text: r.direction ? 'za mało danych' : 'wybierz kierunek' }));
     }
+  }
+
+  // ---------- podgląd raportu: ostatni kwartał ----------
+
+  function distanceText(kpi, r, i) {
+    const v = kpi.values[i];
+    const t = r.thresholdsByIndex[i];
+    const sign = t.direction === 'up' ? 1 : -1;
+    const st = r.statuses[i];
+    const unitTxt = (d) => {
+      const u = kpi.unit === '%' ? ' p.p.' : kpi.unit ? ' ' + kpi.unit : '';
+      const sg = isNum(r.sigma) && r.sigma > 0 ? ` (${(Math.abs(d) / r.sigma).toLocaleString('pl-PL', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}σ)` : '';
+      return fmt(Math.abs(d), kpi) + u + sg;
+    };
+    if (st === 'G') return `${unitTxt(sign * (v - t.green))} nad progiem zielonym`;
+    if (st === 'A') return `${unitTxt(sign * (t.green - v))} do zielonego, ${unitTxt(sign * (v - t.red))} nad czerwonym`;
+    return `${unitTxt(sign * (t.red - v))} do wyjścia z czerwonego`;
+  }
+
+  function renderReport() {
+    const tbody = $('#report-table tbody');
+    tbody.replaceChildren();
+    let lastQ = null;
+    for (const kpi of state.data.kpis) {
+      const r = state.results.get(kpi.name);
+      let i = kpi.values.length - 1;
+      while (i >= 0 && !isNum(kpi.values[i])) i--;
+      if (i < 0) continue;
+      lastQ = Math.max(lastQ === null ? -Infinity : lastQ, state.data.start + i);
+      const cells = [];
+      if (!r.valid) {
+        cells.push(el('td', { colspan: '7', class: 'muted', text: r.error }));
+      } else {
+        const raw = r.statuses[i];
+        const shown = r.ruled ? r.ruled.statuses[i] : raw;
+        const p = r.detection.enough ? r.detection.points[i] : null;
+        const notes = [];
+        if (r.ruled && shown !== raw) notes.push(`bez reguły: ${STATUS[raw].name}`);
+        if (r.amberRun && r.amberRun.open && r.amberRun.len >= 2) notes.push(`bursztyn od ${r.amberRun.len} kw.`);
+        if (r.seasonalThresholds) notes.push('progi sezonowe');
+        if (r.history && r.history.statuses[i] !== raw) notes.push(`wg progów z tamtego czasu: ${STATUS[r.history.statuses[i]].name}`);
+        let anomaly = el('span', { class: 'muted', text: '—' });
+        if (p && (p.severity === 'anomalia' || p.severity === 'obserwacja')) {
+          const bad = isNum(p.expected) && (r.direction === 'up' ? p.value < p.expected : p.value > p.expected);
+          anomaly = el('span', { class: 'chip chip-small chip-' + (p.severity === 'anomalia' ? 'anomalia' : 'obserwacja') },
+            el('span', { class: 'chip-icon', 'aria-hidden': 'true', text: p.severity === 'anomalia' ? '!' : '?' }),
+            el('span', { text: (p.severity === 'anomalia' ? 'anomalia' : 'do obserwacji') + (bad ? ', niekorzystna' : ', korzystna') }));
+        }
+        let pathTxt = el('span', { class: 'muted', text: '—' });
+        if (r.path && r.path.valid && r.path.statuses[i]) {
+          const ps = PATH_STATUS[r.path.statuses[i]];
+          pathTxt = el('span', { class: 'chip chip-small chip-' + ps.chip },
+            el('span', { class: 'chip-icon', 'aria-hidden': 'true', text: ps.icon }), el('span', { text: ps.label }));
+        }
+        cells.push(
+          el('td', { 'data-label': 'Status' }, el('span', { class: 'status-cell' },
+            el('span', { class: 'strip-chip st-bg-' + shown, 'aria-hidden': 'true', text: STATUS[shown].letter }), STATUS[shown].name)),
+          el('td', { 'data-label': 'Trend' }, trendBadge(kpi, r)),
+          el('td', { 'data-label': 'Odległość od progu' }, distanceText(kpi, r, i)),
+          el('td', { 'data-label': 'Ścieżka' }, pathTxt),
+          el('td', { 'data-label': 'Anomalia' }, anomaly),
+          el('td', { 'data-label': 'Uwagi', class: 'notes-cell', text: notes.join('; ') || '—' }));
+      }
+      tbody.append(el('tr', {},
+        el('th', { scope: 'row' }, kpi.name),
+        el('td', { class: 'num', 'data-label': 'Wynik' }, withUnit(fmt(kpi.values[i], kpi), kpi),
+          i < kpi.values.length - 1 ? el('span', { class: 'muted note', text: ` (${quarterLabel(state.data.start + i)})` }) : null),
+        ...cells));
+    }
+    $('#report-quarter').textContent = lastQ !== null ? quarterLabel(lastQ) : '';
+    $('#report-rule').textContent = state.rule === 'potwierdzenie' ? 'kolor z potwierdzeniem przez 2 kw.'
+      : state.rule === 'histereza' ? 'kolor z histerezą 0,5σ' : 'kolor bez reguły zmiany';
   }
 
   // ---------- podsumowanie ----------
@@ -374,7 +465,7 @@
     const r = state.results.get(kpi.name);
     const host = el('div', { class: 'chart-host' });
     // Formularz ścieżki jest poza przerysowywaną częścią karty, żeby pisanie nie gubiło fokusu.
-    card.querySelector('.rag-card-body').replaceChildren(
+    card.querySelector('.rag-card-body').replaceChildren(...[
       el('header', { class: 'rag-card-head' },
         el('div', {},
           el('h3', { class: 'chart-title', text: kpi.name }),
@@ -382,8 +473,9 @@
         verdictChip(r.verdict)),
       host,
       metrics(kpi, r),
+      thresholdNotes(kpi, r),
       findingsList(r),
-      pathSummary(kpi, r));
+      pathSummary(kpi, r)].filter(Boolean));
     drawChart(host, kpi, r);
   }
 
@@ -395,7 +487,7 @@
       ['Zmiany statusu', `${r.changes} z ${r.pairs}`, `losowo ≈ ${pct(r.randomChangeRate)}`],
       ['Bursztyn → czerwony', r.amberEvents ? `${r.amberThenRed} z ${r.amberEvents}` : '—', 'w ciągu 2 kw.'],
       ['Czerwony po bursztynie', r.intoRed ? `${r.intoRedFromAmber} z ${r.intoRed}` : '—', 'wejść w czerwony'],
-      ['Trend', trendBadge(kpi, r), r.trend ? `${slopeText(r.trend.slope, kpi)}, p = ${r.trend.p.toFixed(3).replace('.', ',')}` : ''],
+      ['Trend', trendBadge(kpi, r), r.trend ? `${slopeText(r.trend.slope, kpi)}, ${pText(r.trend.p)}` : ''],
       ['Szerokość bursztynu', sigmaText(r.amberRatio), isNum(r.sigma) ? `σ ≈ ${withUnit(fmt(r.sigma, { ...kpi, decimals: Math.max(kpi.decimals, 1) }), kpi)}` : ''],
     ];
     const dl = el('dl', { class: 'metrics' });
@@ -434,6 +526,35 @@
         r.valid && !better && sg.verdict !== 'dobra' ? '. Sama zmiana wartości progów nie rozwiązuje problemu.' : '.'));
     }
     return wrap;
+  }
+
+  // Reguła zmiany koloru, progi sezonowe i historia progów — krótkie notki pod metrykami.
+  function thresholdNotes(kpi, r) {
+    if (!r.valid) return null;
+    const notes = [];
+    if (r.ruled) {
+      const name = r.ruled.rule === 'potwierdzenie' ? 'Potwierdzenie przez 2 kw.' : 'Histereza 0,5σ';
+      notes.push(el('p', {}, el('strong', { text: `${name}: ` }),
+        `zmiany statusu ${r.changes} → ${r.ruled.changes} (w oknie). `
+        + `W ${r.ruled.later} kw. gorszy kolor pojawił się później lub wcale (odfiltrowany szum albo opóźnienie reakcji), `
+        + `w ${r.ruled.longer} kw. gorszy kolor utrzymał się dłużej (brak przedwczesnego „powrotu do zielonego”).`));
+    }
+    if (r.seasonalThresholds) {
+      const q = [0, 1, 2, 3].map((k) => {
+        const i = r.thresholdsByIndex.findIndex((_, j) => (state.data.start + j) % 4 === k);
+        return i < 0 ? null : `Q${k + 1}: ${ruleRounded(r.thresholdsByIndex[i], kpi)}`;
+      }).filter(Boolean);
+      notes.push(el('p', {}, el('strong', { text: 'Progi sezonowe: ' }), q.join('; ') + '.'));
+    }
+    if (r.history) {
+      const entries = r.history.entries.map((e, k, a) => {
+        const t = k === a.length - 1 ? r.thresholds : { ...r.thresholds, green: e.green, red: e.red };
+        return `od ${quarterLabel(e.fromQ)}: ${rule(t)}`;
+      });
+      notes.push(el('p', {}, el('strong', { text: 'Historia progów: ' }), entries.join('; ') + '. ',
+        el('span', { class: 'muted', text: 'Ocena kalibracji używa obecnych progów; pasek „Wtedy” pokazuje kolory z progów obowiązujących w danym kwartale.' })));
+    }
+    return notes.length ? el('div', { class: 'thr-notes' }, ...notes) : null;
   }
 
   // ---------- ścieżka dojścia do celu ----------
@@ -547,9 +668,14 @@
     const width = Math.max(260, host.clientWidth || 380);
     const stripH = 16;
     const hasPath = !!(r.path && r.path.valid);
-    const extra = hasPath ? stripH + 4 : 0;
+    // paski statusów: RAG, po regule zmiany koloru, według progów z tamtego czasu, względem ścieżki
+    const strips = [{ label: 'RAG', statuses: r.statuses }];
+    if (r.ruled) strips.push({ label: 'Po regule', statuses: r.ruled.statuses });
+    if (r.history) strips.push({ label: 'Wtedy', statuses: r.history.statuses });
+    if (hasPath) strips.push({ label: 'Ścieżka', statuses: r.path.statuses, sparse: true });
+    const extra = (strips.length - 1) * (stripH + 4);
     const height = 220 + extra;
-    const m = { top: 10, right: 34, bottom: 26 + stripH + 6 + extra, left: 52 };
+    const m = { top: 10, right: 34, bottom: 26 + stripH + 6 + extra, left: strips.length > 1 ? 68 : 52 };
     const iw = width - m.left - m.right;
     const ih = height - m.top - m.bottom;
 
@@ -559,7 +685,8 @@
     const range = vHi - vLo || Math.abs(vHi) || 1;
     // Progi daleko od danych nie mogą spłaszczyć wykresu: oś sięga najwyżej o 1 zakres danych poza nie.
     const thrVals = [];
-    if (r.valid) thrVals.push(r.thresholds.green, r.thresholds.red);
+    if (r.valid) for (const t of r.thresholdsByIndex) thrVals.push(t.green, t.red);
+    if (r.history) for (const t of r.history.thresholdsByIndex) thrVals.push(t.green, t.red);
     if (r.suggestion && !r.suggestion.blocked) thrVals.push(r.suggestion.green, r.suggestion.red);
     if (hasPath) thrVals.push(...r.path.values.filter(isNum));
     const lim = [vLo - range, vHi + range];
@@ -586,18 +713,22 @@
     // strefy RAG
     const left = m.left - step / 2;
     const zoneW = iw + step;
-    if (r.valid) {
-      const { green, red, direction } = r.thresholds;
-      const yG = y(green);
-      const yR = y(red);
+    const zonesFor = (t, x0, w) => {
+      const yG = y(t.green);
+      const yR = y(t.red);
       const top = m.top;
       const bottom = m.top + ih;
-      const zones = direction === 'up'
+      const zones = t.direction === 'up'
         ? [['G', top, yG], ['A', yG, yR], ['R', yR, bottom]]
         : [['R', top, yR], ['A', yR, yG], ['G', yG, bottom]];
       for (const [k, a, b] of zones) {
-        if (b - a > 0.5) plot.append(svg('rect', { x: left, y: a, width: zoneW, height: b - a, class: 'zone zone-' + k }));
+        if (b - a > 0.5) plot.append(svg('rect', { x: x0, y: a, width: w, height: b - a, class: 'zone zone-' + k }));
       }
+    };
+    if (r.valid) {
+      // progi sezonowe: strefy kwartał po kwartale; stałe: jeden prostokąt (bez szwów)
+      if (r.seasonalThresholds) r.thresholdsByIndex.forEach((t, i) => zonesFor(t, x(i) - step / 2, step + 0.5));
+      else zonesFor(r.thresholds, left, zoneW);
     }
 
     // siatka i oś Y
@@ -632,9 +763,27 @@
       r.path.values.forEach((pv, i) => { if (isNum(pv)) pd += (pd ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(pv).toFixed(1); });
       plot.append(svg('path', { d: pd, class: 'path-line' }));
     }
+    // progi zmienne w czasie (sezonowe / z tamtego czasu): linie schodkowe
+    const stepLine = (arr, key, cls) => {
+      let d = '';
+      arr.forEach((t, i) => { d += `${i ? 'L' : 'M'}${(x(i) - step / 2).toFixed(1)},${y(t[key]).toFixed(1)}H${(x(i) + step / 2).toFixed(1)}`; });
+      plot.append(svg('path', { d, class: cls }));
+    };
+    if (r.history) {
+      stepLine(r.history.thresholdsByIndex, 'green', 'thr-hist');
+      stepLine(r.history.thresholdsByIndex, 'red', 'thr-hist');
+    }
     if (r.valid) {
-      thrLine(r.thresholds.green, 'thr-line', 'Z');
-      if (r.thresholds.red !== r.thresholds.green) thrLine(r.thresholds.red, 'thr-line', 'C');
+      const lastT = r.thresholdsByIndex[n - 1];
+      if (r.seasonalThresholds) {
+        stepLine(r.thresholdsByIndex, 'green', 'thr-line');
+        stepLine(r.thresholdsByIndex, 'red', 'thr-line');
+        thrLine(lastT.green, 'thr-none', 'Z');
+        if (lastT.red !== lastT.green) thrLine(lastT.red, 'thr-none', 'C');
+      } else {
+        thrLine(r.thresholds.green, 'thr-line', 'Z');
+        if (r.thresholds.red !== r.thresholds.green) thrLine(r.thresholds.red, 'thr-line', 'C');
+      }
     }
 
     // linia wartości
@@ -675,11 +824,11 @@
     const stripY = axisY + 26;
     const cellW = Math.max(1, step - 2);
     const showLetters = cellW >= 11;
-    const strip = (statuses, yy, label) => {
+    const strip = (statuses, yy, label, sparse) => {
       if (label) root.append(svg('text', { x: m.left - step / 2 - 6, y: yy + stripH / 2 + 0.5, class: 'tick strip-label', 'text-anchor': 'end', 'dominant-baseline': 'middle' }, label));
       for (let i = 0; i < n; i++) {
         const st = statuses[i];
-        if (!st && label === 'Ścieżka') continue;
+        if (!st && sparse) continue;
         const cx = x(i);
         root.append(svg('rect', { x: cx - cellW / 2, y: yy, width: cellW, height: stripH, rx: 2, class: 'strip ' + (st ? 'st-' + st : 'st-none') }));
         if (st && showLetters) {
@@ -687,8 +836,7 @@
         }
       }
     };
-    strip(r.statuses, stripY, hasPath ? 'RAG' : null);
-    if (hasPath) strip(r.path.statuses, stripY + stripH + 4, 'Ścieżka');
+    strips.forEach((sp, k) => strip(sp.statuses, stripY + k * (stripH + 4), strips.length > 1 ? sp.label : null, sp.sparse));
 
     // kwartały poza oknem analizy
     if (r.from > 0) {
@@ -742,6 +890,12 @@
       tipRow(withUnit(fmt(v, kpi), kpi), 'Wartość'),
       tipRow(s ? STATUS[s].name : '—', 'Status', s ? 'rag-dot rag-' + s : null),
     ];
+    if (r.valid && (r.seasonalThresholds || r.history)) rows.push(tipRow(ruleRounded(r.thresholdsByIndex[i], kpi), 'Progi (obecne)'));
+    if (r.ruled && r.ruled.statuses[i] && r.ruled.statuses[i] !== s) rows.push(tipRow(STATUS[r.ruled.statuses[i]].name, 'Po regule', 'rag-dot rag-' + r.ruled.statuses[i]));
+    if (r.history && r.history.statuses[i]) {
+      rows.push(tipRow(ruleRounded(r.history.thresholdsByIndex[i], kpi), 'Progi wtedy'));
+      if (r.history.statuses[i] !== s) rows.push(tipRow(STATUS[r.history.statuses[i]].name, 'Kolor wtedy', 'rag-dot rag-' + r.history.statuses[i]));
+    }
     if (r.path && r.path.valid && isNum(r.path.values[i])) {
       rows.push(tipRow(withUnit(fmt(r.path.values[i], { ...kpi, decimals: Math.max(kpi.decimals, 1) }), kpi), 'Ścieżka', 'key-path'));
       const ps = r.path.statuses[i];
@@ -778,11 +932,13 @@
     updateRow(kpi);
     renderCard(kpi);
     renderSummary();
+    renderReport();
   }
 
   function renderAll() {
     for (const kpi of state.data.kpis) updateRow(kpi);
     renderSummary();
+    renderReport();
     renderCards();
   }
 
@@ -804,18 +960,27 @@
   }
 
   function exportThresholds() {
-    const lines = ['wskaznik;kierunek;prog_zielony;prog_czerwony;cel;termin_celu;start_sciezki;tolerancja_sigma'];
+    const lines = ['wskaznik;kierunek;prog_zielony;prog_czerwony;od_kwartalu;progi_sezonowe;cel;termin_celu;start_sciezki;tolerancja_sigma'];
     const q = (s) => (/[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
     const num = (v) => (isNum(v) ? String(v).replace('.', ',') : '');
     for (const kpi of state.data.kpis) {
       const t = state.thr.get(kpi.name);
       const pth = t.path;
-      lines.push([q(kpi.name), t.direction === 'up' ? 'wyżej' : t.direction === 'down' ? 'niżej' : '', num(t.green), num(t.red),
+      const dir = t.direction === 'up' ? 'wyżej' : t.direction === 'down' ? 'niżej' : '';
+      const tail = [t.seasonal ? 'tak' : '',
         pth ? num(pth.target) : '', pth ? quarterLabel(pth.targetQ) : '', pth && isNum(pth.startQ) ? quarterLabel(pth.startQ) : '',
-        pth ? num(pth.tolerance) : ''].join(';'));
+        pth ? num(pth.tolerance) : ''];
+      // historia progów: wiersz na każdy wpis, ostatni = progi bieżące (także po edycji w tabeli)
+      const entries = t.history && t.history.length > 1 ? t.history : [{ fromQ: null }];
+      entries.forEach((e, k) => {
+        const last = k === entries.length - 1;
+        lines.push([q(kpi.name), dir, num(last ? t.green : e.green), num(last ? t.red : e.red),
+          isNum(e.fromQ) ? quarterLabel(e.fromQ) : '', ...(last ? tail : ['', '', '', '', ''])].join(';'));
+      });
     }
-    download('﻿' + lines.join('\n') + '\n', 'progi-rag.csv');
+    download('\uFEFF' + lines.join('\n') + '\n', 'progi-rag.csv');
   }
+
 
   function download(text, name) {
     const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
@@ -838,6 +1003,7 @@
   function init() {
     $('#window').addEventListener('change', (e) => { state.window = Number(e.target.value); rerun(); });
     $('#method').addEventListener('change', (e) => { state.method = e.target.value; rerun(); });
+    $('#rule').addEventListener('change', (e) => { state.rule = e.target.value; rerun(); });
     for (const k of ['G', 'A', 'R']) $('#t-' + k).addEventListener('change', () => { readTarget(); rerun(); });
     $('#file').addEventListener('change', (e) => readFile(e.target, (text, name) => loadData(text, name)));
     $('#thr-file').addEventListener('change', (e) => readFile(e.target, (text, name) => loadThresholds(text, name)));

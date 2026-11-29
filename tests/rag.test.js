@@ -187,7 +187,10 @@ test('parseCsv czyta opcjonalne kolumny progów (najnowsze wartości)', () => {
     + 'B;2024-Q1;5;;\n';
   const d = KpiData.parseCsv(csv);
   const a = d.kpis.find((k) => k.name === 'A');
-  assert.deepEqual(a.thresholds, { green: 9, red: 7, varied: true });
+  assert.deepEqual(a.thresholds, {
+    green: 9, red: 7, varied: true,
+    history: [{ fromQ: 2024 * 4, green: 8, red: 6 }, { fromQ: 2024 * 4 + 1, green: 9, red: 7 }],
+  });
   assert.equal(d.kpis.find((k) => k.name === 'B').thresholds, undefined);
 });
 
@@ -306,5 +309,85 @@ test('parseThresholdsCsv: kolumny ścieżki', () => {
   assert.deepEqual(map.get('Churn').path, { target: 15, targetQ: 2027 * 4 + 3, startQ: 2024 * 4 + 2, tolerance: 1.5 });
   assert.equal(map.get('Bez').path, undefined);
   assert.equal(map.get('Zła').path, undefined);
+  assert.equal(errors.length, 1);
+});
+
+// ---------- reguły zmiany koloru, długi bursztyn, progi sezonowe i historyczne ----------
+
+const thrAtFixed = () => ({ direction: 'up', green: 10, red: 5 });
+
+test('potwierdzenie: zmiana po 2 kwartałach w tę samą stronę, ostrożniejszy kolor, bez utknięcia', () => {
+  const raw = ['G', 'R', 'G', 'R', 'R', 'G', 'A', 'G', 'A'];
+  const vals = raw.map(() => 1);
+  const out = Rag.applyRule('potwierdzenie', vals, raw, thrAtFixed, 1, 'up', () => false);
+  // pojedynczy R nie przełącza; R,R → R; G,A (oba lepsze od R) → A (gorszy z nich); dalej A/G bez dwóch G z rzędu → A
+  assert.deepEqual(out, ['G', 'G', 'G', 'G', 'R', 'R', 'A', 'A', 'A']);
+  // anomalia pogarsza od razu
+  const anom = Rag.applyRule('potwierdzenie', vals, ['G', 'R', 'G'], thrAtFixed, 1, 'up', (i) => i === 1);
+  assert.deepEqual(anom, ['G', 'R', 'R']);
+});
+
+test('histereza: pogorszenie od razu, poprawa dopiero 0,5σ za progiem', () => {
+  const thr = { direction: 'up', green: 10, red: 5 };
+  const vals = [12, 4, 5.2, 5.6, 10.2, 10.6];
+  const raw = vals.map((v) => Rag.classify(v, thr));
+  assert.deepEqual(raw, ['G', 'R', 'A', 'A', 'G', 'G']);
+  const out = Rag.applyRule('histereza', vals, raw, () => thr, 1, 'up', () => false);
+  // σ = 1, h = 0,5: 5,2 < 5,5 → zostaje R; 5,6 → A; 10,2 < 10,5 → zostaje A; 10,6 → G
+  assert.deepEqual(out, ['G', 'R', 'R', 'A', 'A', 'G']);
+});
+
+test('reguła w evaluate: mniej zmian, liczniki opóźnień', () => {
+  const v = series(24, { amp: 10 });
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 101, red: 97 }, { rule: 'potwierdzenie' });
+  assert.ok(r.ruled.changes < r.changes, `${r.ruled.changes} vs ${r.changes}`);
+  assert.ok(r.ruled.later + r.ruled.longer > 0);
+  assert.equal(Rag.evaluate(kpi(v), START, { direction: 'up', green: 101, red: 97 }).ruled, null);
+});
+
+test('długi bursztyn', () => {
+  const v = series(16, { amp: 1 });
+  for (const i of [9, 10, 11, 12]) v[i] = 92;
+  const r = Rag.evaluate(kpi(v), START, { direction: 'up', green: 95, red: 90 });
+  assert.equal(r.amberRun.len, 4);
+  assert.ok(codes(r).includes('dlugi-bursztyn'));
+});
+
+test('progi sezonowe: indeks sezonowy przesuwa progi w kwartale', () => {
+  const v = series(24, { seasonal: [-15, 0, 0, 0], amp: 2 });
+  const plain = Rag.evaluate(kpi(v), START, { direction: 'up', green: 95, red: 90 });
+  const seas = Rag.evaluate(kpi(v), START, { direction: 'up', green: 95, red: 90, seasonal: true });
+  assert.ok(codes(plain).includes('sezonowosc'));
+  assert.ok(!codes(seas).includes('sezonowosc'), codes(seas).join());
+  // w Q1 progi niższe niż w pozostałych kwartałach
+  assert.ok(seas.thresholdsByIndex[0].green < seas.thresholdsByIndex[1].green);
+  assert.equal(seas.seasonalThresholds, true);
+});
+
+test('historia progów: kolor według progów z tamtego czasu i artefakt zmiany progów', () => {
+  const v = Array.from({ length: 16 }, () => 100);
+  const thr = { direction: 'up', green: 105, red: 95, history: [{ fromQ: START, green: 95, red: 90 }, { fromQ: START + 8, green: 105, red: 95 }] };
+  const t = Rag.thresholdsAt(thr, 3, START, null, true);
+  assert.equal(t.green, 95);
+  assert.equal(Rag.thresholdsAt(thr, 10, START, null, true).green, 105);
+  const r = Rag.evaluate(kpi(v.map((x, i) => x + (i % 2) * 0.1)), START, thr);
+  assert.equal(r.history.statuses[7], 'G');
+  assert.equal(r.history.statuses[8], 'A');
+  assert.ok(codes(r).includes('zmiana-progow'));
+});
+
+test('parseThresholdsCsv: od_kwartalu i progi_sezonowe', () => {
+  const { map, errors } = Rag.parseThresholdsCsv(
+    'wskaznik;kierunek;prog_zielony;prog_czerwony;od_kwartalu;progi_sezonowe\n'
+    + 'A;wyżej;2600;2400;2024-Q1;tak\n'
+    + 'A;wyżej;2400;2200;2021-Q1;\n'
+    + 'B;niżej;10;20;;\n'
+    + 'B;niżej;11;21;;\n', KpiData);
+  const a = map.get('A');
+  assert.equal(a.green, 2600);
+  assert.equal(a.seasonal, true);
+  assert.deepEqual(a.history, [{ fromQ: 2021 * 4, green: 2400, red: 2200 }, { fromQ: 2024 * 4, green: 2600, red: 2400 }]);
+  assert.equal(map.get('B').green, 11);
+  assert.equal(map.get('B').history, undefined);
   assert.equal(errors.length, 1);
 });
