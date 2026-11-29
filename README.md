@@ -177,6 +177,21 @@ Co liczy (`js/controls.js`):
   zalecane (2σ/w)², w = szerokość bursztynu; mediana z ostatnich 4 kw.), kolor z losowania, wpływ ważenia;
   plus test kalibracji wyniku łącznego w czasie z `rag.html`.
 
+## Widok zarządczy (`zarzad.html`)
+
+Jedna strona dla przełożonych (druk / PDF A4 poziomo lub tekst do maila), z tych samych plików danych i progów:
+- **wnioski** (3 zdania: poprawa, pogorszenie, decyzje) — szkic generowany z danych, do edycji,
+- **licznik**: liczba wskaźników w każdym kolorze, anomalie, decyzje,
+- **wyjątki** (czerwone, bursztynowe, niekorzystne anomalie, wyraźnie za ścieżką, zielone z istotnym pogorszeniem):
+  wynik (z liczbami przy odsetkach), kolor, kierunek, cel/ścieżka, komentarz, właściciel, termin, decyzja,
+- **zielone** zwinięte w jedną linię (z adnotacją, np. „baza −38%”),
+- przypis: reguła koloru, zmiany progów w ostatnich 4 kw., wskaźniki bez oceny.
+
+Kolory domyślnie z potwierdzeniem przez 2 kwartały (anomalia zmienia kolor od razu). Dla kwartału z przeszłości
+dane są obcinane do tego kwartału. Komentarz startuje jako szkic w języku zarządczym („W granicach losowych wahań —
+obserwujemy”, „Zmiana wynika głównie ze spadku liczby transakcji”…); komentarze, właściciele, terminy i decyzje
+zapisują się w pamięci przeglądarki (`localStorage`) — tylko na tym komputerze i w tej przeglądarce.
+
 ## Słownik terminów (`slownik.html`)
 
 89 pojęć (szum, szok, σ, histereza, błąd próby, paradoks Simpsona…) w 10 działach, z wyszukiwarką.
