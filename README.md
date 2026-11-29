@@ -157,6 +157,13 @@ Co liczy (`js/controls.js`):
   zalecane (2σ/w)², w = szerokość bursztynu; mediana z ostatnich 4 kw.), kolor z losowania, wpływ ważenia;
   plus test kalibracji wyniku łącznego w czasie z `rag.html`.
 
+## Słownik terminów (`slownik.html`)
+
+89 pojęć (szum, szok, σ, histereza, błąd próby, paradoks Simpsona…) w 10 działach, z wyszukiwarką.
+Treść jest w jednym miejscu (`js/glossary.js`). Tytuły diagnoz, część etykiet metryk i ikony „?” przy ustawieniach
+w narzędziach prowadzą do odpowiedniego hasła (w nowej karcie) i pokazują definicję po najechaniu.
+Test `tests/glossary.test.js` pilnuje, żeby każda diagnoza miała hasło.
+
 ## Testy
 
 ```

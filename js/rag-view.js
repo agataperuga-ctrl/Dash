@@ -67,6 +67,27 @@
 
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
+  // ---------- słownik: odnośniki i podpowiedzi ----------
+  function termLink(text, id) {
+    const t = window.Glossary && window.Glossary.get(id);
+    if (!t) return text;
+    return el('a', { class: 'term', href: 'slownik.html#' + id, target: '_blank', rel: 'noopener', title: `${t.term}: ${t.def}` }, text);
+  }
+
+  function decorateHelp() {
+    if (!window.Glossary) return;
+    document.querySelectorAll('[data-term]').forEach((a) => {
+      const t = window.Glossary.get(a.dataset.term);
+      if (!t) return;
+      a.href = 'slownik.html#' + t.id;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.title = `${t.term}: ${t.def}`;
+      if (!a.getAttribute('aria-label')) a.setAttribute('aria-label', 'Słownik: ' + t.term);
+    });
+  }
+
+
   // ---------- formatowanie ----------
 
   function fmt(value, kpi) {
@@ -491,9 +512,11 @@
       ['Szerokość bursztynu', sigmaText(r.amberRatio), isNum(r.sigma) ? `σ ≈ ${withUnit(fmt(r.sigma, { ...kpi, decimals: Math.max(kpi.decimals, 1) }), kpi)}` : ''],
     ];
     const dl = el('dl', { class: 'metrics' });
+    const TERM = { 'Rozkład Z / B / C': 'rozklad-docelowy', 'Zmiany statusu': 'migotanie', 'Bursztyn → czerwony': 'strefa-bursztynowa',
+      'Trend': 'trend', 'Szerokość bursztynu': 'strefa-bursztynowa' };
     for (const [label, value, note] of items) {
       dl.append(el('div', {},
-        el('dt', { text: label }),
+        el('dt', {}, TERM[label] ? termLink(label, TERM[label]) : label),
         el('dd', {}, value, note ? el('span', { class: 'muted note', text: note }) : null)));
     }
     return dl;
@@ -506,7 +529,7 @@
       ul.append(el('li', { class: 'finding finding-' + f.level },
         el('span', { class: 'finding-icon', 'aria-hidden': 'true', text: LEVEL[f.level].icon }),
         el('div', {},
-          el('strong', { text: f.title }),
+          el('strong', {}, window.Glossary && window.Glossary.forCode(f.code) ? termLink(f.title, window.Glossary.CODE_TO_TERM[f.code]) : f.title),
           el('span', { class: 'sr-only', text: ` (${LEVEL[f.level].label})` }),
           el('p', { text: f.text }))));
     }
@@ -1033,6 +1056,7 @@
       if (state.data && w !== lastWidth) { lastWidth = w; renderCards(); }
     }).observe($('#cards'));
 
+    decorateHelp();
     loadData(window.SAMPLE_CSV, 'Przykładowe dane', window.SAMPLE_RAG_CSV);
   }
 

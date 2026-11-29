@@ -24,6 +24,27 @@
   const $ = (sel) => document.querySelector(sel);
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
+  // ---------- słownik: odnośniki i podpowiedzi ----------
+  function termLink(text, id) {
+    const t = window.Glossary && window.Glossary.get(id);
+    if (!t) return text;
+    return el('a', { class: 'term', href: 'slownik.html#' + id, target: '_blank', rel: 'noopener', title: `${t.term}: ${t.def}` }, text);
+  }
+
+  function decorateHelp() {
+    if (!window.Glossary) return;
+    document.querySelectorAll('[data-term]').forEach((a) => {
+      const t = window.Glossary.get(a.dataset.term);
+      if (!t) return;
+      a.href = 'slownik.html#' + t.id;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.title = `${t.term}: ${t.def}`;
+      if (!a.getAttribute('aria-label')) a.setAttribute('aria-label', 'Słownik: ' + t.term);
+    });
+  }
+
+
   function el(tag, attrs, ...children) {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -130,7 +151,8 @@
     for (const f of findings) {
       ul.append(el('li', { class: 'finding finding-' + f.level },
         el('span', { class: 'finding-icon', 'aria-hidden': 'true', text: LEVEL[f.level] }),
-        el('div', {}, el('strong', { text: f.title }), el('span', { class: 'sr-only', text: ` (${LEVEL_LABEL[f.level]})` }), el('p', { text: f.text }))));
+        el('div', {}, el('strong', {}, window.Glossary && window.Glossary.forCode(f.code) ? termLink(f.title, window.Glossary.CODE_TO_TERM[f.code]) : f.title),
+          el('span', { class: 'sr-only', text: ` (${LEVEL_LABEL[f.level]})` }), el('p', { text: f.text }))));
     }
     return ul;
   }
@@ -193,7 +215,9 @@
         ['Spadek widoczny w łącznym', isNum(p.dropToAmber) ? `${fmt(p.dropToAmber)} pkt` : '—', 'by łączny wyszedł z zielonego'],
       ];
       const dl = el('dl', { class: 'metrics' });
-      for (const [l, v, note] of items) dl.append(el('div', {}, el('dt', { text: l }), el('dd', {}, v, el('span', { class: 'muted note', text: note }))));
+      const TERM = { 'Odchylenie ocen': 'odchylenie-standardowe', 'Błąd wyniku (1σ)': 'blad-proby', 'Potrzebna próba': 'minimalna-proba',
+        'Udział w wyniku': 'wazenie', 'Spadek widoczny w łącznym': 'slepota', 'Kontrole w kwartale': 'proba' };
+      for (const [l, v, note] of items) dl.append(el('div', {}, el('dt', {}, TERM[l] ? termLink(l, TERM[l]) : l), el('dd', {}, v, el('span', { class: 'muted note', text: note }))));
       const own = r.findings.filter((f) => f.title.endsWith(': ' + p.name) || f.text.includes(p.name + ' '));
       const flags = [];
       if (p.blind) flags.push(chip('obserwacja', '?', 'Niewidoczny w łącznym', true));
@@ -459,6 +483,7 @@
       const w = $('#products').clientWidth;
       if (state.result && w !== lastW) { lastW = w; render(); }
     }).observe($('#products'));
+    decorateHelp();
     load(window.SAMPLE_CONTROLS_CSV, 'Przykładowe dane');
   }
 

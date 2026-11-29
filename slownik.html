@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Słownik terminów</title>
+  <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/rag.css">
+</head>
+<body>
+  <main class="page glossary-page">
+    <header class="page-head">
+      <div>
+        <p class="crumb"><a href="rag.html">← Kalibracja progów RAG</a> · <a href="kontrole.html">Kontrole rozmów</a> · <a href="index.html">Wskaźniki kwartalne</a></p>
+        <h1>Słownik terminów</h1>
+        <p class="muted">Pojęcia używane w narzędziach: od szumu i szoku po histerezę i błąd próby.</p>
+      </div>
+    </header>
+    <section class="controls" aria-label="Szukaj">
+      <label>Szukaj terminu
+        <input id="q" class="q-input glossary-search" type="search" autocomplete="off" placeholder="np. histereza, szum, próba">
+      </label>
+      <p id="count" class="muted" aria-live="polite"></p>
+    </section>
+    <nav id="toc" class="glossary-toc" aria-label="Działy"></nav>
+    <div id="glossary"></div>
+  </main>
+  <script src="js/glossary.js"></script>
+  <script src="js/glossary-view.js"></script>
+</body>
+</html>

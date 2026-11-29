@@ -11,7 +11,7 @@
   <main class="page">
     <header class="page-head">
       <div>
-        <p class="crumb"><a href="rag.html">← Kalibracja progów RAG</a> · <a href="index.html">Wskaźniki kwartalne</a></p>
+        <p class="crumb"><a href="rag.html">← Kalibracja progów RAG</a> · <a href="index.html">Wskaźniki kwartalne</a> · <a href="slownik.html">Słownik terminów</a></p>
         <h1>Kontrole rozmów: RAG z uwzględnieniem próby</h1>
         <p class="muted">Wskaźnik złożony z produktów, każdy z inną liczbą kontroli. Czy kolor oddaje jakość, czy losowanie rozmów,
           i czy wynik łączny widzi problem produktu. Źródło danych: <span id="source"></span></p>
@@ -25,14 +25,14 @@
       <label>Próg czerwony (pkt, poniżej)
         <input id="red" class="thr-input" inputmode="decimal" autocomplete="off" value="90">
       </label>
-      <label>Poziom ufności
+      <label><span>Poziom ufności <a class="help" data-term="przedzial-ufnosci" href="slownik.html#przedzial-ufnosci">?</a></span>
         <select id="confidence">
           <option value="0.9">90%</option>
           <option value="0.95" selected>95%</option>
           <option value="0.99">99%</option>
         </select>
       </label>
-      <label>Reguła statusu w raporcie
+      <label><span>Reguła statusu w raporcie <a class="help" data-term="regula-laczenia" href="slownik.html#regula-laczenia">?</a></span>
         <select id="rule">
           <option value="lacznie">Wynik łączny (z próbą)</option>
           <option value="lagodny" selected>Łączny; produkt czerwony → co najmniej bursztyn</option>
@@ -123,6 +123,7 @@
   <script src="js/data.js"></script>
   <script src="js/rag.js"></script>
   <script src="js/controls.js"></script>
+  <script src="js/glossary.js"></script>
   <script src="js/sample-controls.js"></script>
   <script src="js/controls-view.js"></script>
 </body>

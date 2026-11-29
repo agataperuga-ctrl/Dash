@@ -11,7 +11,7 @@
   <main class="page">
     <header class="page-head">
       <div>
-        <p class="crumb"><a href="index.html">← Wskaźniki kwartalne</a> · <a href="kontrole.html">Kontrole rozmów (RAG z próbą) →</a></p>
+        <p class="crumb"><a href="index.html">← Wskaźniki kwartalne</a> · <a href="kontrole.html">Kontrole rozmów (RAG z próbą) →</a> · <a href="slownik.html">Słownik terminów</a></p>
         <h1>Kalibracja progów RAG</h1>
         <p class="muted">Obecne progi nałożone na historię wskaźników: czy kolory niosą informację, czy tylko szum.
           Źródło danych: <span id="source"></span> · progi: <span id="thr-source"></span></p>
@@ -19,7 +19,7 @@
     </header>
 
     <section class="controls" aria-label="Ustawienia testu">
-      <label>Okno analizy
+      <label><span>Okno analizy <a class="help" data-term="okno-analizy" href="slownik.html#okno-analizy">?</a></span>
         <select id="window">
           <option value="0" selected>Cała historia</option>
           <option value="16">Ostatnie 16 kw.</option>
@@ -27,13 +27,13 @@
           <option value="8">Ostatnie 8 kw.</option>
         </select>
       </label>
-      <label>Metoda sugestii
+      <label><span>Metoda sugestii <a class="help" data-term="metoda-szumu" href="slownik.html#metoda-szumu">?</a></span>
         <select id="method">
           <option value="szum" selected>Szum: bursztyn od 1σ, czerwony od 2σ</option>
           <option value="kwantyle">Rozkład docelowy (kwantyle)</option>
         </select>
       </label>
-      <label>Reguła zmiany koloru
+      <label><span>Reguła zmiany koloru <a class="help" data-term="histereza" href="slownik.html#histereza">?</a></span>
         <select id="rule">
           <option value="brak" selected>Brak (kolor z każdego kwartału)</option>
           <option value="potwierdzenie">Potwierdzenie przez 2 kwartały</option>
@@ -41,7 +41,7 @@
         </select>
       </label>
       <fieldset class="target">
-        <legend>Rozkład docelowy, %</legend>
+        <legend>Rozkład docelowy, % <a class="help" data-term="rozklad-docelowy" href="slownik.html#rozklad-docelowy">?</a></legend>
         <label><span class="rag-dot rag-G" aria-hidden="true"></span>Z <input id="t-G" type="number" min="0" max="100" step="5" value="70" inputmode="numeric"></label>
         <label><span class="rag-dot rag-A" aria-hidden="true"></span>B <input id="t-A" type="number" min="0" max="100" step="5" value="20" inputmode="numeric"></label>
         <label><span class="rag-dot rag-R" aria-hidden="true"></span>C <input id="t-R" type="number" min="0" max="100" step="5" value="10" inputmode="numeric"></label>
@@ -82,9 +82,9 @@
               <th class="num">Próg czerwony</th>
               <th>Rozkład w oknie</th>
               <th class="num" title="Zmiany statusu między kolejnymi kwartałami">Zmiany</th>
-              <th title="Istotny (Mann–Kendall p &lt; 0,05) i większy niż 2σ szumu">Trend</th>
+              <th title="Istotny (Mann–Kendall p &lt; 0,05) i większy niż 2σ szumu">Trend <a class="help" data-term="trend" href="slownik.html#trend">?</a></th>
               <th>Ocena</th>
-              <th>Sugestia</th>
+              <th>Sugestia <a class="help" data-term="metoda-szumu" href="slownik.html#metoda-szumu">?</a></th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -197,6 +197,7 @@
   <script src="js/anomalies.js"></script>
   <script src="js/data.js"></script>
   <script src="js/rag.js"></script>
+  <script src="js/glossary.js"></script>
   <script src="js/sample-data.js"></script>
   <script src="js/rag-view.js"></script>
 </body>
